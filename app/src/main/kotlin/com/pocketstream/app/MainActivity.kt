@@ -9,16 +9,11 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.text.Editable
-import android.text.TextWatcher
 import android.util.Log
 import android.view.MenuItem
 import android.view.View
-
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AlertDialog
@@ -29,8 +24,6 @@ import androidx.drawerlayout.widget.DrawerLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.google.android.material.switchmaterial.SwitchMaterial
-import com.google.android.material.textfield.TextInputEditText
 import com.pocketstream.app.databinding.ActivityMainBinding
 import com.pocketstream.app.manager.TetheringManager
 import com.pocketstream.app.network.NetworkInterfaceScanner
@@ -38,10 +31,11 @@ import com.pocketstream.app.network.NetworkScanner
 import com.pocketstream.app.server.RtspServerStatus
 import com.pocketstream.app.stream.StreamSource
 import com.pocketstream.app.ui.MainViewModel
+import com.pocketstream.app.ui.settings.SettingsDrawerFragment
 import com.pocketstream.app.util.TimeUtils
 import kotlinx.coroutines.launch
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : AppCompatActivity(), SettingsDrawerFragment.Callbacks {
 
     companion object {
         private const val TAG = "MainActivity"
@@ -59,9 +53,6 @@ class MainActivity : AppCompatActivity() {
             NetworkScanner(),
         )
     }
-
-    // UDP stream port — UI-side cache for the settings drawer; persisted via PreferencesManager.
-    private var currentStreamPort: Int = 8600
 
     // Notification permission launcher
     private val notificationPermissionLauncher = registerForActivityResult(
@@ -82,16 +73,13 @@ class MainActivity : AppCompatActivity() {
 
         preferencesManager = PreferencesManager(this)
 
-        // Load saved port
-        currentStreamPort = preferencesManager.getStreamPort()
-
         // Setup toolbar with centered icon + title
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayShowTitleEnabled(false)
 
-        // Setup drawer
+        // Drawer is hosted by SettingsDrawerFragment via FragmentContainerView in the layout.
         drawerLayout = binding.drawerLayout
-        setupSettingsDrawer()
+        setupDrawerBackPress()
 
         // Setup UI
         setupTetheringSection()
@@ -444,7 +432,7 @@ class MainActivity : AppCompatActivity() {
         val source: StreamSource = if (isRtsp && detectedIp != null) {
             preferencesManager.buildCameraRtspSource(detectedIp)
         } else {
-            StreamSource.Udp(currentStreamPort)
+            StreamSource.Udp(preferencesManager.getStreamPort())
         }
         val inputUrl = source.toUrl()
 
@@ -534,7 +522,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, getString(R.string.error_scan_first), Toast.LENGTH_SHORT).show()
                 return
             }
-            StreamSource.Udp(currentStreamPort)
+            StreamSource.Udp(preferencesManager.getStreamPort())
         }
 
         val intent = Intent(this, FullscreenVideoActivity::class.java).apply {
@@ -566,200 +554,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Sets up the settings drawer with stream and re-stream configuration options.
+     * Routes back-press to close the drawer first when it's open, otherwise
+     * defers to the default dispatcher.
      */
-    private fun setupSettingsDrawer() {
-        val navDrawer = binding.navDrawer.root
-
-        // Setup tabs (Settings | About)
-        val tabSettings = navDrawer.findViewById<TextView>(R.id.tabSettings)
-        val tabAbout = navDrawer.findViewById<TextView>(R.id.tabAbout)
-        val settingsScrollView = navDrawer.findViewById<ScrollView>(R.id.settingsScrollView)
-        val aboutScrollView = navDrawer.findViewById<ScrollView>(R.id.aboutScrollView)
-        val tabIndicator = navDrawer.findViewById<View>(R.id.tabIndicator)
-
-        fun selectTab(isSettings: Boolean) {
-            settingsScrollView.visibility = if (isSettings) View.VISIBLE else View.GONE
-            aboutScrollView.visibility = if (isSettings) View.GONE else View.VISIBLE
-            tabSettings.setTextColor(getColor(if (isSettings) R.color.text_primary else R.color.text_tertiary))
-            tabAbout.setTextColor(getColor(if (isSettings) R.color.text_tertiary else R.color.text_primary))
-            // Animate indicator to left or right half
-            tabIndicator.post {
-                val parentWidth = (tabIndicator.parent as View).width
-                val halfWidth = parentWidth / 2
-                val params = tabIndicator.layoutParams
-                params.width = halfWidth
-                tabIndicator.layoutParams = params
-                tabIndicator.translationX = if (isSettings) 0f else halfWidth.toFloat()
-            }
-        }
-
-        tabSettings.setOnClickListener { selectTab(true) }
-        tabAbout.setOnClickListener { selectTab(false) }
-        // Initialize to Settings tab
-        selectTab(true)
-
-        // Get references to camera input controls
-        val btnProtocolRtsp = navDrawer.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnProtocolRtsp)
-        val btnProtocolUdp = navDrawer.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnProtocolUdp)
-        val rtspInputSection = navDrawer.findViewById<LinearLayout>(R.id.rtspInputSection)
-        val udpInputSection = navDrawer.findViewById<LinearLayout>(R.id.udpInputSection)
-        val cameraRtspPortInput = navDrawer.findViewById<TextInputEditText>(R.id.cameraRtspPortInput)
-        val cameraRtspPathInput = navDrawer.findViewById<TextInputEditText>(R.id.cameraRtspPathInput)
-        val cameraUsernameInput = navDrawer.findViewById<TextInputEditText>(R.id.cameraUsernameInput)
-        val cameraPasswordInput = navDrawer.findViewById<TextInputEditText>(R.id.cameraPasswordInput)
-        val streamPortInput = navDrawer.findViewById<TextInputEditText>(R.id.streamPortInput)
-
-        // Get references to RTSP server (output) controls
-        val rtspEnableSwitch = navDrawer.findViewById<SwitchMaterial>(R.id.rtspEnableSwitch)
-        val rtspPortInput = navDrawer.findViewById<TextInputEditText>(R.id.rtspPortInput)
-        val rtspTokenValue = navDrawer.findViewById<TextView>(R.id.rtspTokenValue)
-        val regenerateTokenButton = navDrawer.findViewById<com.google.android.material.button.MaterialButton>(R.id.regenerateTokenButton)
-
-        // Highlight the active protocol button, dim the other
-        val accentFill = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#2600E676"))
-        val clearFill = android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
-
-        fun selectProtocol(isRtsp: Boolean) {
-            if (isRtsp) {
-                btnProtocolRtsp.setTextColor(getColor(R.color.accent))
-                btnProtocolRtsp.strokeColor = android.content.res.ColorStateList.valueOf(getColor(R.color.accent))
-                btnProtocolRtsp.backgroundTintList = accentFill
-                btnProtocolUdp.setTextColor(getColor(R.color.text_tertiary))
-                btnProtocolUdp.strokeColor = android.content.res.ColorStateList.valueOf(getColor(R.color.text_tertiary))
-                btnProtocolUdp.backgroundTintList = clearFill
-            } else {
-                btnProtocolUdp.setTextColor(getColor(R.color.accent))
-                btnProtocolUdp.strokeColor = android.content.res.ColorStateList.valueOf(getColor(R.color.accent))
-                btnProtocolUdp.backgroundTintList = accentFill
-                btnProtocolRtsp.setTextColor(getColor(R.color.text_tertiary))
-                btnProtocolRtsp.strokeColor = android.content.res.ColorStateList.valueOf(getColor(R.color.text_tertiary))
-                btnProtocolRtsp.backgroundTintList = clearFill
-            }
-            rtspInputSection.visibility = if (isRtsp) View.VISIBLE else View.GONE
-            udpInputSection.visibility = if (isRtsp) View.GONE else View.VISIBLE
-        }
-
-        // Load current settings
-        val isRtspProtocol = preferencesManager.getInputProtocol() == PreferencesManager.InputProtocol.RTSP
-        selectProtocol(isRtspProtocol)
-
-        cameraRtspPortInput.setText(preferencesManager.getCameraRtspPort().toString())
-        cameraRtspPathInput.setText(preferencesManager.getCameraRtspPath())
-        cameraUsernameInput.setText(preferencesManager.getCameraUsername())
-        cameraPasswordInput.setText(preferencesManager.getCameraPassword())
-        streamPortInput.setText(preferencesManager.getStreamPort().toString())
-
-        rtspEnableSwitch.isChecked = preferencesManager.isRtspEnabled()
-        rtspPortInput.setText(preferencesManager.getRtspPort().toString())
-        rtspTokenValue.text = "Stream Token: ${preferencesManager.getRtspToken()}"
-
-        // Protocol button listeners
-        btnProtocolRtsp.setOnClickListener {
-            preferencesManager.setInputProtocol(PreferencesManager.InputProtocol.RTSP)
-            selectProtocol(true)
-            Log.d(TAG, "Input protocol set to: RTSP")
-            updateVideoStreamUrl()
-        }
-
-        btnProtocolUdp.setOnClickListener {
-            preferencesManager.setInputProtocol(PreferencesManager.InputProtocol.UDP)
-            selectProtocol(false)
-            Log.d(TAG, "Input protocol set to: UDP")
-            updateVideoStreamUrl()
-        }
-
-        // Camera RTSP port listener
-        cameraRtspPortInput.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                val port = s?.toString()?.toIntOrNull()
-                if (port != null && port in 1..65535) {
-                    preferencesManager.saveCameraRtspPort(port)
-                    Log.d(TAG, "Camera RTSP port saved: $port")
-                    updateVideoStreamUrl()
-                }
-            }
-        })
-
-        // Camera RTSP path listener
-        cameraRtspPathInput.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                val path = s?.toString() ?: ""
-                if (path.isNotBlank()) {
-                    preferencesManager.saveCameraRtspPath(path)
-                    Log.d(TAG, "Camera RTSP path saved: $path")
-                    updateVideoStreamUrl()
-                }
-            }
-        })
-
-        // Camera credentials listeners
-        cameraUsernameInput.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                preferencesManager.saveCameraUsername(s?.toString() ?: "")
-            }
-        })
-
-        cameraPasswordInput.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                preferencesManager.saveCameraPassword(s?.toString() ?: "")
-            }
-        })
-
-        // UDP stream port listener
-        streamPortInput.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                val port = s?.toString()?.toIntOrNull()
-                if (port != null && port in 1..65535) {
-                    currentStreamPort = port
-                    preferencesManager.saveStreamPort(port)
-                    Log.d(TAG, "Stream port saved: $port")
-                    updateVideoStreamUrl()
-                }
-            }
-        })
-
-        // Set up RTSP server (output) change listeners
-        rtspEnableSwitch.setOnCheckedChangeListener { _, isChecked ->
-            preferencesManager.setRtspEnabled(isChecked)
-            Log.d(TAG, "RTSP server enabled: $isChecked")
-            updateRtspCardState()
-        }
-
-        rtspPortInput.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                val port = s?.toString()?.toIntOrNull()
-                if (port != null && port in 1..65535) {
-                    preferencesManager.saveRtspPort(port)
-                    Log.d(TAG, "RTSP port saved: $port")
-                }
-            }
-        })
-
-        regenerateTokenButton.setOnClickListener {
-            val newToken = preferencesManager.regenerateRtspToken()
-            rtspTokenValue.text = "Stream Token: $newToken"
-            Toast.makeText(this, getString(R.string.rtsp_token_regenerated), Toast.LENGTH_LONG).show()
-            Log.d(TAG, "RTSP token regenerated")
-        }
-
-        // Setup About section (version text + licenses button)
-        setupAboutSection(navDrawer)
-
-        // Handle back press to close drawer first
-        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+    private fun setupDrawerBackPress() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
                     drawerLayout.closeDrawer(GravityCompat.START)
@@ -771,60 +570,10 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    /**
-     * Sets up the About section in the settings drawer.
-     */
-    private fun setupAboutSection(navDrawer: View) {
-        // Set version text
-        val versionText = navDrawer.findViewById<TextView>(R.id.aboutVersionText)
-        try {
-            val packageInfo = packageManager.getPackageInfo(packageName, 0)
-            val versionName = packageInfo.versionName ?: "1.0"
-            versionText.text = getString(R.string.about_app_version, versionName)
-        } catch (e: PackageManager.NameNotFoundException) {
-            versionText.text = getString(R.string.about_app_version, "1.0")
-        }
-
-        // View licenses button
-        val viewLicensesButton = navDrawer.findViewById<com.google.android.material.button.MaterialButton>(R.id.viewLicensesButton)
-        viewLicensesButton.setOnClickListener {
-            showLicensesDialog()
-        }
-    }
-
-    /**
-     * Shows a dialog with open source licenses information.
-     */
-    private fun showLicensesDialog() {
-        val licenseText = """
-            |PocketStream is open source software licensed under the AGPL License.
-            |
-            |THIRD-PARTY LIBRARIES:
-            |
-            |LibVLC for Android
-            |License: LGPL-2.1+
-            |https://www.videolan.org/vlc/libvlc.html
-            |
-            |AndroidX Libraries
-            |License: Apache 2.0
-            |
-            |Google Material Design
-            |License: Apache 2.0
-            |
-            |Kotlin Coroutines
-            |License: Apache 2.0
-            |
-            |Full license details available at:
-            |https://github.com/RustRunner/PocketStream
-        """.trimMargin()
-
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.about_view_licenses))
-            .setMessage(licenseText)
-            .setPositiveButton("OK") { dialog, _ ->
-                dialog.dismiss()
-            }
-            .show()
+    /** Implements [SettingsDrawerFragment.Callbacks]. */
+    override fun onSettingsChanged() {
+        updateVideoStreamUrl()
+        updateRtspCardState()
     }
 
     override fun onDestroy() {

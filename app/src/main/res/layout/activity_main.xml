@@ -568,9 +568,9 @@
     </androidx.constraintlayout.widget.ConstraintLayout>
 
     <!-- Settings Navigation Drawer -->
-    <include
-        android:id="@+id/navDrawer"
-        layout="@layout/nav_drawer_settings"
+    <androidx.fragment.app.FragmentContainerView
+        android:id="@+id/settingsDrawer"
+        android:name="com.pocketstream.app.ui.settings.SettingsDrawerFragment"
         android:layout_width="300dp"
         android:layout_height="match_parent"
         android:layout_gravity="start" />
