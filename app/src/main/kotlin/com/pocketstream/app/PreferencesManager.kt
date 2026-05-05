@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.pocketstream.app.stream.StreamSource
 
 /**
  * Manages app preferences using SharedPreferences.
@@ -134,32 +135,17 @@ class PreferencesManager(context: Context) {
     }
 
     /**
-     * Builds the full RTSP URL for the camera input.
-     * Format: rtsp://[user:pass@]<cameraIp>:<port><path>
+     * Builds a typed [StreamSource.Rtsp] for the camera using current settings.
+     * Callers use `.toUrl()` for VLC and `.toDisplayUrl()` for the UI.
      */
-    fun buildCameraRtspUrl(cameraIp: String): String {
-        val port = getCameraRtspPort()
-        val path = getCameraRtspPath()
-        val username = getCameraUsername()
-        val password = getCameraPassword()
-
-        val userInfo = if (username.isNotBlank() && password.isNotBlank()) {
-            "$username:$password@"
-        } else {
-            ""
-        }
-
-        return "rtsp://$userInfo$cameraIp:$port$path"
-    }
-
-    /**
-     * Builds a display-safe version of the camera RTSP URL (credentials masked).
-     */
-    fun buildCameraRtspDisplayUrl(cameraIp: String): String {
-        val port = getCameraRtspPort()
-        val path = getCameraRtspPath()
-        return "rtsp://$cameraIp:$port$path"
-    }
+    fun buildCameraRtspSource(cameraIp: String): StreamSource.Rtsp =
+        StreamSource.Rtsp(
+            host = cameraIp,
+            port = getCameraRtspPort(),
+            path = getCameraRtspPath(),
+            username = getCameraUsername().takeIf { it.isNotBlank() },
+            password = getCameraPassword().takeIf { it.isNotBlank() },
+        )
 
     // ========== RTSP Server Settings (Output Re-stream) ==========
 

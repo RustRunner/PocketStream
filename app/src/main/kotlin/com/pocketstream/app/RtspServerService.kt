@@ -12,7 +12,6 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -21,6 +20,10 @@ import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import com.pocketstream.app.server.RtspServerStatus
+import com.pocketstream.app.server.RtspServerStatusBus
+import com.pocketstream.app.stream.StreamSource
+import com.pocketstream.app.stream.VlcOptions
 import com.pocketstream.app.util.TimeUtils
 
 /**
@@ -35,14 +38,6 @@ class RtspServerService : LifecycleService() {
         private const val CHANNEL_ID = "rtsp_server_channel"
         private const val NOTIFICATION_UPDATE_INTERVAL = 5
         private const val BANDWIDTH_WINDOW_SIZE = 5
-
-        // Broadcast actions
-        const val ACTION_STATUS_UPDATE = "com.pocketstream.app.RTSP_SERVER_STATUS_UPDATE"
-        const val EXTRA_IS_STREAMING = "is_streaming"
-        const val EXTRA_UPTIME_SECONDS = "uptime_seconds"
-        const val EXTRA_STREAM_URL = "stream_url"
-        const val EXTRA_ERROR_MESSAGE = "error_message"
-        const val EXTRA_BANDWIDTH_BYTES_PER_SEC = "bandwidth_bytes_per_sec"
 
         // Service actions
         const val ACTION_START = "com.pocketstream.app.action.START_RTSP_SERVER"
@@ -188,22 +183,10 @@ class RtspServerService : LifecycleService() {
      * configures the RTSP sout pipeline, and starts playback.
      */
     private fun initializeVlcPipeline() {
-        val isRtspInput = inputUrl.startsWith("rtsp://")
+        val protocol = StreamSource.protocolOf(inputUrl)
+        val isRtspInput = protocol == StreamSource.Protocol.RTSP
 
-        val options = ArrayList<String>().apply {
-            add("--network-caching=1000")
-            add("--live-caching=500")
-            if (isRtspInput) {
-                add("--rtsp-tcp")
-            } else {
-                add("--udp-timeout=10000")
-            }
-            add("--rtsp-timeout=0")  // No timeout — stream runs until stopped
-            if (BuildConfig.DEBUG) {
-                add("-vvv")
-            }
-        }
-        libVLC = LibVLC(this, options)
+        libVLC = LibVLC(this, VlcOptions.forServer(protocol, BuildConfig.DEBUG))
 
         mediaPlayer = MediaPlayer(libVLC).apply {
             setEventListener { event ->
@@ -214,7 +197,7 @@ class RtspServerService : LifecycleService() {
                     }
                     MediaPlayer.Event.EncounteredError -> {
                         Log.e(TAG, "RTSP server: Error encountered")
-                        broadcastStatus(error = "Stream error occurred")
+                        publishStatus(error = "Stream error occurred")
                         if (isRtspInput) {
                             scheduleReconnect()
                         }
@@ -226,13 +209,12 @@ class RtspServerService : LifecycleService() {
             }
         }
 
-        // Create media with sout for RTSP streaming
-        // Explicitly bind to 0.0.0.0 to allow remote access (WiFi, Tailscale, etc.)
+        // Create media with sout for RTSP streaming.
+        // VlcOptions.Media.soutRtsp binds to 0.0.0.0 to allow remote access (WiFi, Tailscale, etc.)
         val media = Media(libVLC, Uri.parse(inputUrl))
-        val streamPath = getStreamPath()
-        media.addOption(":sout=#rtp{sdp=rtsp://0.0.0.0:$rtspPort$streamPath}")
-        media.addOption(":sout-keep")
-        media.addOption(":network-caching=1000")
+        media.addOption(VlcOptions.Media.soutRtsp(rtspPort, getStreamPath()))
+        media.addOption(VlcOptions.Media.SOUT_KEEP)
+        media.addOption(VlcOptions.Media.NETWORK_CACHING)
 
         mediaPlayer?.media = media
         // Note: do NOT call media.release() here — MediaPlayer needs the
@@ -263,14 +245,14 @@ class RtspServerService : LifecycleService() {
             startUptimeTimer()
 
             // Broadcast initial status
-            broadcastStatus()
+            publishStatus()
 
             Log.i(TAG, "RTSP server started on port $rtspPort")
 
         } catch (e: Exception) {
             Log.e(TAG, "Error starting RTSP server", e)
             releaseResources()
-            broadcastStatus(error = e.message ?: "Unknown error")
+            publishStatus(error = e.message ?: "Unknown error")
             stopSelf()
         }
     }
@@ -296,9 +278,10 @@ class RtspServerService : LifecycleService() {
 
             // Update state
             isStreaming = false
+            currentBandwidth = 0
 
-            // Broadcast final status
-            broadcastStatus()
+            // Publish final default state so the UI clears.
+            RtspServerStatusBus.reset()
 
             Log.i(TAG, "RTSP server stopped")
 
@@ -310,7 +293,7 @@ class RtspServerService : LifecycleService() {
     private fun scheduleReconnect() {
         if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
             Log.w(TAG, "Max reconnect attempts ($MAX_RECONNECT_ATTEMPTS) reached, giving up")
-            broadcastStatus(error = "Connection lost after $MAX_RECONNECT_ATTEMPTS retries")
+            publishStatus(error = "Connection lost after $MAX_RECONNECT_ATTEMPTS retries")
             return
         }
 
@@ -318,7 +301,7 @@ class RtspServerService : LifecycleService() {
         reconnectJob = lifecycleScope.launch {
             reconnectAttempts++
             Log.i(TAG, "Scheduling reconnect attempt $reconnectAttempts/$MAX_RECONNECT_ATTEMPTS in ${RECONNECT_DELAY_MS}ms")
-            broadcastStatus(error = "Reconnecting ($reconnectAttempts/$MAX_RECONNECT_ATTEMPTS)...")
+            publishStatus(error = "Reconnecting ($reconnectAttempts/$MAX_RECONNECT_ATTEMPTS)...")
             delay(RECONNECT_DELAY_MS)
 
             try {
@@ -373,7 +356,7 @@ class RtspServerService : LifecycleService() {
                         ipRefreshTickCount = 0
                         cachedLocalIp = getLocalIpAddress()
                     }
-                    broadcastStatus()
+                    publishStatus()
                     notificationTickCount++
                     if (notificationTickCount >= NOTIFICATION_UPDATE_INTERVAL) {
                         notificationTickCount = 0
@@ -438,7 +421,7 @@ class RtspServerService : LifecycleService() {
         uptimeJob = null
     }
 
-    private fun broadcastStatus(error: String? = null) {
+    private fun publishStatus(error: String? = null) {
         val uptimeSeconds = if (isStreaming) {
             (System.currentTimeMillis() - startTime) / 1000
         } else {
@@ -452,15 +435,15 @@ class RtspServerService : LifecycleService() {
             null
         }
 
-        val intent = Intent(ACTION_STATUS_UPDATE).apply {
-            putExtra(EXTRA_IS_STREAMING, isStreaming)
-            putExtra(EXTRA_UPTIME_SECONDS, uptimeSeconds)
-            putExtra(EXTRA_STREAM_URL, streamUrl)
-            putExtra(EXTRA_BANDWIDTH_BYTES_PER_SEC, currentBandwidth)
-            error?.let { putExtra(EXTRA_ERROR_MESSAGE, it) }
-        }
-
-        LocalBroadcastManager.getInstance(this).sendBroadcast(intent)
+        RtspServerStatusBus.update(
+            RtspServerStatus(
+                isStreaming = isStreaming,
+                streamUrl = streamUrl,
+                uptimeSeconds = uptimeSeconds,
+                bandwidthBytesPerSec = currentBandwidth,
+                errorMessage = error,
+            )
+        )
     }
 
     /**

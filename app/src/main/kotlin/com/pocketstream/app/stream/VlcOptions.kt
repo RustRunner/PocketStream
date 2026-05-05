@@ -1,0 +1,78 @@
+package com.pocketstream.app.stream
+
+/**
+ * Single source of truth for LibVLC option strings.
+ *
+ * LibVLC accepts two kinds of options:
+ *   - **LibVLC instance options** (e.g., `--network-caching=1000`) passed
+ *     when constructing [org.videolan.libvlc.LibVLC].
+ *   - **Per-media options** (e.g., `:network-caching=1000`) added to a
+ *     [org.videolan.libvlc.Media] via `addOption(...)`.
+ *
+ * Use [forPlayer] / [forServer] for the former; [Media.NETWORK_CACHING] etc.
+ * for the latter.
+ */
+object VlcOptions {
+
+    private const val NETWORK_CACHING_MS = 1000
+    private const val LIVE_CACHING_MS = 500
+    private const val UDP_TIMEOUT_MS = 10000
+    private const val RTSP_CLIENT_TIMEOUT_S = 10
+
+    /**
+     * Options for a player consuming a stream (e.g., fullscreen video).
+     * The RTSP timeout is bounded so a dead source surfaces an error.
+     */
+    fun forPlayer(protocol: StreamSource.Protocol, debug: Boolean): List<String> = buildList {
+        add("--network-caching=$NETWORK_CACHING_MS")
+        add("--live-caching=$LIVE_CACHING_MS")
+        when (protocol) {
+            StreamSource.Protocol.RTSP -> {
+                add("--rtsp-tcp")
+                add("--rtsp-timeout=$RTSP_CLIENT_TIMEOUT_S")
+            }
+            StreamSource.Protocol.UDP -> {
+                add("--udp-timeout=$UDP_TIMEOUT_MS")
+            }
+        }
+        if (debug) add("-vvv")
+    }
+
+    /**
+     * Options for the re-broadcasting RTSP server.
+     * `--rtsp-timeout=0` keeps the server alive indefinitely.
+     */
+    fun forServer(protocol: StreamSource.Protocol, debug: Boolean): List<String> = buildList {
+        add("--network-caching=$NETWORK_CACHING_MS")
+        add("--live-caching=$LIVE_CACHING_MS")
+        when (protocol) {
+            StreamSource.Protocol.RTSP -> add("--rtsp-tcp")
+            StreamSource.Protocol.UDP -> add("--udp-timeout=$UDP_TIMEOUT_MS")
+        }
+        add("--rtsp-timeout=0")
+        if (debug) add("-vvv")
+    }
+
+    /** Per-media options. Pass to `Media.addOption(...)`. */
+    object Media {
+        const val NETWORK_CACHING = ":network-caching=$NETWORK_CACHING_MS"
+        const val LIVE_CACHING = ":live-caching=$LIVE_CACHING_MS"
+        const val SOUT_KEEP = ":sout-keep"
+
+        /**
+         * Builds the `:sout` option to re-broadcast as RTSP on `0.0.0.0:port/path`.
+         */
+        fun soutRtsp(port: Int, path: String): String {
+            val normalizedPath = if (path.startsWith("/")) path else "/$path"
+            return ":sout=#rtp{sdp=rtsp://0.0.0.0:$port$normalizedPath}"
+        }
+
+        /**
+         * Builds the `:sout` option to display the stream while writing it to
+         * an MP4 file at [outputPath]. Caller is responsible for ensuring the
+         * path contains no curly braces or commas (VLC sout chain delimiters).
+         */
+        fun soutRecord(outputPath: String): String =
+            ":sout=#duplicate{dst=display,dst=std{access=file,mux=mp4,dst=$outputPath}}"
+    }
+}

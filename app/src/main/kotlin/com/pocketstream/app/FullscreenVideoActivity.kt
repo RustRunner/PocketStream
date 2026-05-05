@@ -35,6 +35,8 @@ import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.interfaces.IVLCVout
 import com.pocketstream.app.databinding.ActivityFullscreenVideoBinding
+import com.pocketstream.app.stream.StreamSource
+import com.pocketstream.app.stream.VlcOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -306,11 +308,9 @@ class FullscreenVideoActivity : AppCompatActivity() {
             // Create new media with recording options
             val media = Media(libVLC, Uri.parse(streamUrl!!))
 
-            // Build sout option for recording
-            val soutOption = buildRecordingSoutOption()
-            media.addOption(soutOption)
-            media.addOption(":sout-keep")
-            media.addOption(":network-caching=1000")
+            media.addOption(VlcOptions.Media.soutRecord(outputPath))
+            media.addOption(VlcOptions.Media.SOUT_KEEP)
+            media.addOption(VlcOptions.Media.NETWORK_CACHING)
 
             mediaPlayer?.media = media
             media.release()
@@ -359,8 +359,8 @@ class FullscreenVideoActivity : AppCompatActivity() {
             // Restart normal playback only if the activity is still alive
             if (restartPlayback) {
                 val media = Media(libVLC, Uri.parse(streamUrl!!))
-                media.addOption(":network-caching=1000")
-                media.addOption(":live-caching=500")
+                media.addOption(VlcOptions.Media.NETWORK_CACHING)
+                media.addOption(VlcOptions.Media.LIVE_CACHING)
                 mediaPlayer?.media = media
                 media.release()
                 mediaPlayer?.play()
@@ -594,14 +594,6 @@ class FullscreenVideoActivity : AppCompatActivity() {
     }
 
     /**
-     * Builds the sout option string for recording.
-     */
-    private fun buildRecordingSoutOption(): String {
-        val outputPath = recordingFile!!.absolutePath
-        return ":sout=#duplicate{dst=display,dst=std{access=file,mux=mp4,dst=$outputPath}}"
-    }
-
-    /**
      * Sets up immersive fullscreen mode with hidden system bars.
      */
     private fun setupFullscreenMode() {
@@ -622,28 +614,18 @@ class FullscreenVideoActivity : AppCompatActivity() {
     private fun initializePlayer() {
         Log.d(TAG, "Initializing fullscreen LibVLC player for: $streamUrl")
 
-        val isRtspInput = streamUrl?.startsWith("rtsp://") == true
+        val protocol = StreamSource.protocolOf(streamUrl ?: "")
+        val isRtspInput = protocol == StreamSource.Protocol.RTSP
 
         lifecycleScope.launch {
             try {
                 binding.loadingText.text = "Connecting to stream..."
                 binding.loadingText.visibility = View.VISIBLE
 
-                // Initialize LibVLC with options conditional on input protocol
-                val options = ArrayList<String>().apply {
-                    add("--network-caching=1000")
-                    add("--live-caching=500")
-                    if (isRtspInput) {
-                        add("--rtsp-tcp")
-                        add("--rtsp-timeout=10")
-                    } else {
-                        add("--udp-timeout=10000")
-                    }
-                    if (BuildConfig.DEBUG) {
-                        add("-vvv")
-                    }
-                }
-                libVLC = LibVLC(this@FullscreenVideoActivity, options)
+                libVLC = LibVLC(
+                    this@FullscreenVideoActivity,
+                    VlcOptions.forPlayer(protocol, BuildConfig.DEBUG),
+                )
                 Log.d(TAG, "LibVLC initialized")
 
                 // Create MediaPlayer
@@ -707,8 +689,8 @@ class FullscreenVideoActivity : AppCompatActivity() {
                                             try {
                                                 mediaPlayer?.stop()
                                                 val media = Media(libVLC, Uri.parse(streamUrl!!))
-                                                media.addOption(":network-caching=1000")
-                                                media.addOption(":live-caching=500")
+                                                media.addOption(VlcOptions.Media.NETWORK_CACHING)
+                                                media.addOption(VlcOptions.Media.LIVE_CACHING)
                                                 mediaPlayer?.media = media
                                                 media.release()
                                                 mediaPlayer?.play()
@@ -777,8 +759,8 @@ class FullscreenVideoActivity : AppCompatActivity() {
 
                     // Create media and start playback
                     val media = Media(libVLC, Uri.parse(streamUrl!!))
-                    media.addOption(":network-caching=1000")
-                    media.addOption(":live-caching=500")
+                    media.addOption(VlcOptions.Media.NETWORK_CACHING)
+                    media.addOption(VlcOptions.Media.LIVE_CACHING)
                     this.media = media
                     media.release()
 

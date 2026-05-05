@@ -1,0 +1,38 @@
+package com.pocketstream.app.server
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Snapshot of [com.pocketstream.app.RtspServerService] state visible to the UI.
+ */
+data class RtspServerStatus(
+    val isStreaming: Boolean = false,
+    val streamUrl: String? = null,
+    val uptimeSeconds: Long = 0,
+    val bandwidthBytesPerSec: Long = 0,
+    val errorMessage: String? = null,
+)
+
+/**
+ * In-process pub/sub for RtspServerService → MainActivity status updates.
+ *
+ * Replaces the deprecated LocalBroadcastManager. The service has no
+ * `android:process` attribute in the manifest, so it runs in the main
+ * process and a JVM singleton is sufficient. The service writes via
+ * [update]; the UI collects via [state]. Use [reset] when the service
+ * stops to restore default state.
+ */
+object RtspServerStatusBus {
+    private val _state = MutableStateFlow(RtspServerStatus())
+    val state: StateFlow<RtspServerStatus> = _state.asStateFlow()
+
+    fun update(status: RtspServerStatus) {
+        _state.value = status
+    }
+
+    fun reset() {
+        _state.value = RtspServerStatus()
+    }
+}
