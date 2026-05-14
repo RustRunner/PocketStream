@@ -55,6 +55,8 @@
     <string name="camera_rtsp_port_label">Port</string>
     <string name="camera_rtsp_path_label">Path</string>
     <string name="camera_rtsp_path_hint">/live</string>
+    <string name="camera_rtsp_path_custom_label">Custom Path</string>
+    <string name="camera_rtsp_path_custom_option">Custom…</string>
     <string name="camera_username_label">Username</string>
     <string name="camera_password_label">Password</string>
     <string name="camera_credentials_info">Most IP cameras require credentials to access RTSP streams. Leave blank if your camera allows anonymous access.</string>

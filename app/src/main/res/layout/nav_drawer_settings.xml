@@ -144,10 +144,10 @@
                         android:textColor="@color/text_primary" />
                 </com.google.android.material.textfield.TextInputLayout>
 
-                <!-- Camera RTSP Path -->
+                <!-- Camera RTSP Path (preset dropdown) -->
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/cameraRtspPathLayout"
-                    style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+                    style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="4dp"
@@ -155,8 +155,28 @@
                     app:boxStrokeColor="@color/accent"
                     app:hintTextColor="@color/text_secondary">
 
+                    <com.google.android.material.textfield.MaterialAutoCompleteTextView
+                        android:id="@+id/cameraRtspPathDropdown"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="none"
+                        android:textColor="@color/text_primary" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <!-- Custom RTSP Path (visible only when Custom… is selected) -->
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/cameraRtspPathCustomLayout"
+                    style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="4dp"
+                    android:visibility="gone"
+                    android:hint="@string/camera_rtsp_path_custom_label"
+                    app:boxStrokeColor="@color/accent"
+                    app:hintTextColor="@color/text_secondary">
+
                     <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/cameraRtspPathInput"
+                        android:id="@+id/cameraRtspPathCustomInput"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:inputType="text"

@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.util.Log
 import android.view.View
+import android.widget.ArrayAdapter
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -15,7 +16,9 @@ import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.switchmaterial.SwitchMaterial
+import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
 import com.pocketstream.app.PreferencesManager
 import com.pocketstream.app.R
 import com.pocketstream.app.util.bindAfterTextChanged
@@ -39,6 +42,18 @@ class SettingsDrawerFragment : Fragment(R.layout.nav_drawer_settings) {
 
     companion object {
         private const val TAG = "SettingsDrawerFragment"
+
+        // Common IP-camera RTSP paths. Same set as PocketStream-Desktop's dropdown so
+        // users see the same options across platforms. Pair format: (display label, path value).
+        private val CAMERA_PATH_PRESETS: List<Pair<String, String>> = listOf(
+            "/z3-1.sdp (Z3 Technology)" to "/z3-1.sdp",
+            "/z3-2.sdp (Z3 Technology)" to "/z3-2.sdp",
+            "/live (Sony / ONVIF)" to "/live",
+            "/Streaming/Channels/101 (Hikvision main)" to "/Streaming/Channels/101",
+            "/Streaming/Channels/102 (Hikvision sub)" to "/Streaming/Channels/102",
+            "/cam/realmonitor?channel=1&subtype=0 (Dahua)" to "/cam/realmonitor?channel=1&subtype=0",
+            "/axis-media/media.amp (Axis)" to "/axis-media/media.amp",
+        )
     }
 
     private lateinit var preferencesManager: PreferencesManager
@@ -111,7 +126,9 @@ class SettingsDrawerFragment : Fragment(R.layout.nav_drawer_settings) {
         val rtspInputSection = view.findViewById<LinearLayout>(R.id.rtspInputSection)
         val udpInputSection = view.findViewById<LinearLayout>(R.id.udpInputSection)
         val cameraRtspPortInput = view.findViewById<TextInputEditText>(R.id.cameraRtspPortInput)
-        val cameraRtspPathInput = view.findViewById<TextInputEditText>(R.id.cameraRtspPathInput)
+        val cameraRtspPathDropdown = view.findViewById<MaterialAutoCompleteTextView>(R.id.cameraRtspPathDropdown)
+        val cameraRtspPathCustomLayout = view.findViewById<TextInputLayout>(R.id.cameraRtspPathCustomLayout)
+        val cameraRtspPathCustomInput = view.findViewById<TextInputEditText>(R.id.cameraRtspPathCustomInput)
         val cameraUsernameInput = view.findViewById<TextInputEditText>(R.id.cameraUsernameInput)
         val cameraPasswordInput = view.findViewById<TextInputEditText>(R.id.cameraPasswordInput)
         val streamPortInput = view.findViewById<TextInputEditText>(R.id.streamPortInput)
@@ -138,7 +155,7 @@ class SettingsDrawerFragment : Fragment(R.layout.nav_drawer_settings) {
         val isRtsp = preferencesManager.getInputProtocol() == PreferencesManager.InputProtocol.RTSP
         selectProtocol(isRtsp)
         cameraRtspPortInput.setText(preferencesManager.getCameraRtspPort().toString())
-        cameraRtspPathInput.setText(preferencesManager.getCameraRtspPath())
+        setupCameraRtspPathDropdown(cameraRtspPathDropdown, cameraRtspPathCustomLayout, cameraRtspPathCustomInput)
         cameraUsernameInput.setText(preferencesManager.getCameraUsername())
         cameraPasswordInput.setText(preferencesManager.getCameraPassword())
         streamPortInput.setText(preferencesManager.getStreamPort().toString())
@@ -166,14 +183,6 @@ class SettingsDrawerFragment : Fragment(R.layout.nav_drawer_settings) {
             }
         }
 
-        cameraRtspPathInput.bindAfterTextChanged { value ->
-            if (value.isNotBlank()) {
-                preferencesManager.saveCameraRtspPath(value)
-                Log.d(TAG, "Camera RTSP path saved: $value")
-                callbacks?.onSettingsChanged()
-            }
-        }
-
         cameraUsernameInput.bindAfterTextChanged { value ->
             preferencesManager.saveCameraUsername(value)
         }
@@ -187,6 +196,60 @@ class SettingsDrawerFragment : Fragment(R.layout.nav_drawer_settings) {
             if (port != null && port in 1..65535) {
                 preferencesManager.saveStreamPort(port)
                 Log.d(TAG, "Stream port saved: $port")
+                callbacks?.onSettingsChanged()
+            }
+        }
+    }
+
+    /**
+     * Wires the RTSP path preset dropdown and the custom-path text input that
+     * appears when the user picks "Custom…". Mirrors the PocketStream-Desktop
+     * UX: picking a preset saves immediately; the custom field persists on
+     * each text change (matching the per-keystroke pattern used elsewhere).
+     */
+    private fun setupCameraRtspPathDropdown(
+        dropdown: MaterialAutoCompleteTextView,
+        customLayout: TextInputLayout,
+        customInput: TextInputEditText,
+    ) {
+        val customOption = getString(R.string.camera_rtsp_path_custom_option)
+        val labels = CAMERA_PATH_PRESETS.map { it.first } + customOption
+        dropdown.setAdapter(
+            ArrayAdapter(requireContext(), android.R.layout.simple_list_item_1, labels)
+        )
+
+        // Reflect the persisted path: a known preset selects its row and hides the
+        // custom field; anything else falls back to Custom… with the value populated.
+        val currentPath = preferencesManager.getCameraRtspPath()
+        val matchingPreset = CAMERA_PATH_PRESETS.firstOrNull { it.second == currentPath }
+        if (matchingPreset != null) {
+            dropdown.setText(matchingPreset.first, false)
+            customLayout.visibility = View.GONE
+        } else {
+            dropdown.setText(customOption, false)
+            customLayout.visibility = View.VISIBLE
+            customInput.setText(currentPath)
+        }
+
+        dropdown.setOnItemClickListener { _, _, position, _ ->
+            val isCustom = position == CAMERA_PATH_PRESETS.size
+            if (isCustom) {
+                customLayout.visibility = View.VISIBLE
+                customInput.requestFocus()
+                // Don't save yet — wait for the user to type something.
+            } else {
+                customLayout.visibility = View.GONE
+                val path = CAMERA_PATH_PRESETS[position].second
+                preferencesManager.saveCameraRtspPath(path)
+                Log.d(TAG, "Camera RTSP path preset selected: $path")
+                callbacks?.onSettingsChanged()
+            }
+        }
+
+        customInput.bindAfterTextChanged { value ->
+            if (value.isNotBlank()) {
+                preferencesManager.saveCameraRtspPath(value)
+                Log.d(TAG, "Camera RTSP path saved: $value")
                 callbacks?.onSettingsChanged()
             }
         }
