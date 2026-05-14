@@ -250,7 +250,7 @@ class SettingsDrawerFragment : Fragment(R.layout.nav_drawer_settings) {
 
     private fun showLicensesDialog() {
         val licenseText = """
-            |PocketStream is open source software licensed under the AGPL License.
+            |PocketStream is open source software licensed under the GPL License.
             |
             |THIRD-PARTY LIBRARIES:
             |

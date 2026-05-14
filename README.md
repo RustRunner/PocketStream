@@ -141,7 +141,7 @@ PocketStream can act as a secure gateway to share your local camera with the wor
 ## License
 
 
-This project is licensed under the [GNU Affero General Public License v3.0](LICENSE).
+This project is licensed under the [GNU General Public License v3.0](LICENSE).
 
 ### Third-Party Libraries
 

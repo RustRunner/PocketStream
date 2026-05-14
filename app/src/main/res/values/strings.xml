@@ -103,9 +103,9 @@
     <!-- About Section -->
     <string name="about_app_version">Version %s</string>
     <string name="about_license_title">License</string>
-    <string name="about_license_type">AGPL License</string>
+    <string name="about_license_type">GPL License</string>
     <string name="about_view_licenses">View Open Source Licenses</string>
     <string name="about_eula_title">Terms of Use</string>
-    <string name="about_eula_text">This software is licensed under the GNU Affero General Public License (AGPL). Source code must be made available to all users who interact with it over a network. This software is provided \"as is\" without warranty of any kind. Use at your own risk. By using this app, you agree to comply with all applicable laws and regulations regarding network connectivity and data transmission.</string>
+    <string name="about_eula_text">This software is licensed under the GNU General Public License v3.0 (GPL). Source code must be made available to recipients of the software under the same license. This software is provided \"as is\" without warranty of any kind. Use at your own risk. By using this app, you agree to comply with all applicable laws and regulations regarding network connectivity and data transmission.</string>
     <string name="about_copyright">© 2026 PocketStream Contributors</string>
 </resources>
