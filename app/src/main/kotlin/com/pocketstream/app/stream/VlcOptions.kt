@@ -19,11 +19,15 @@ object VlcOptions {
     private const val UDP_TIMEOUT_MS = 10000
     private const val RTSP_CLIENT_TIMEOUT_S = 10
 
+    // LibVLC's constructor mutates the options list (appending --aout, --android-display-chroma,
+    // and a chroma format when missing), so this must be a mutable ArrayList. A read-only
+    // List (e.g. from buildList) makes LibVLC throw UnsupportedOperationException with no message.
+
     /**
      * Options for a player consuming a stream (e.g., fullscreen video).
      * The RTSP timeout is bounded so a dead source surfaces an error.
      */
-    fun forPlayer(protocol: StreamSource.Protocol, debug: Boolean): List<String> = buildList {
+    fun forPlayer(protocol: StreamSource.Protocol, debug: Boolean): ArrayList<String> = ArrayList<String>().apply {
         add("--network-caching=$NETWORK_CACHING_MS")
         add("--live-caching=$LIVE_CACHING_MS")
         when (protocol) {
@@ -42,7 +46,7 @@ object VlcOptions {
      * Options for the re-broadcasting RTSP server.
      * `--rtsp-timeout=0` keeps the server alive indefinitely.
      */
-    fun forServer(protocol: StreamSource.Protocol, debug: Boolean): List<String> = buildList {
+    fun forServer(protocol: StreamSource.Protocol, debug: Boolean): ArrayList<String> = ArrayList<String>().apply {
         add("--network-caching=$NETWORK_CACHING_MS")
         add("--live-caching=$LIVE_CACHING_MS")
         when (protocol) {

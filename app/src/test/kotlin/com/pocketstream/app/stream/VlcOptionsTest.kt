@@ -78,4 +78,20 @@ class VlcOptionsTest {
             VlcOptions.Media.soutRecord("/tmp/out.mp4"),
         )
     }
+
+    @Test
+    fun `forPlayer returns a mutable list because LibVLC appends to it`() {
+        // LibVLC's constructor mutates the options list (adding --aout, --android-display-chroma,
+        // RV16). A read-only list crashes the native init with an empty UnsupportedOperationException.
+        val options = VlcOptions.forPlayer(StreamSource.Protocol.RTSP, debug = false)
+        options.add("--aout=opensles")
+        assertTrue(options.contains("--aout=opensles"))
+    }
+
+    @Test
+    fun `forServer returns a mutable list because LibVLC appends to it`() {
+        val options = VlcOptions.forServer(StreamSource.Protocol.UDP, debug = false)
+        options.add("--aout=opensles")
+        assertTrue(options.contains("--aout=opensles"))
+    }
 }
