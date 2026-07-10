@@ -40,6 +40,23 @@ class VlcOptionsTest {
     }
 
     @Test
+    fun `forServer caps rtp packet size to fit vpn tunnel mtu`() {
+        // 1200 + 28 bytes UDP/IPv4 overhead must stay under Tailscale's
+        // 1280-byte tun MTU, or clients connect but receive no video.
+        val rtspOptions = VlcOptions.forServer(StreamSource.Protocol.RTSP, debug = false)
+        val udpOptions = VlcOptions.forServer(StreamSource.Protocol.UDP, debug = false)
+        assertTrue(rtspOptions.contains("--mtu=1200"))
+        assertTrue(udpOptions.contains("--mtu=1200"))
+    }
+
+    @Test
+    fun `forPlayer does not override mtu`() {
+        // Only the server packetizes RTP output; the player is receive-only.
+        val options = VlcOptions.forPlayer(StreamSource.Protocol.RTSP, debug = false)
+        assertFalse(options.any { it.startsWith("--mtu=") })
+    }
+
+    @Test
     fun `forServer with RTSP input does not include client rtsp-timeout`() {
         val options = VlcOptions.forServer(StreamSource.Protocol.RTSP, debug = false)
         assertFalse(

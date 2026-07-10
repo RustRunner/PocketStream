@@ -88,6 +88,7 @@ PocketStream can act as a secure gateway to share your local camera with the wor
     - Share the **RTSP URL** (found in the RTSP Server card, or via the QR button) with anyone on your VPN network.
     - They can paste that URL into VLC — or scan the QR code — to watch the live stream remotely.
     - If you toggle the VPN while the server is running, the card shows a "Network changed" warning: restart the server to get a URL on the new network.
+    - **Troubleshooting — connects but no video:** if the viewer's VLC opens the URL but shows no picture, enable **RTP over RTSP (TCP)** in the viewer's VLC settings (Settings → Advanced on Android). This carries the video inside the RTSP TCP connection, which survives any tunnel MTU.
 
 ---
 

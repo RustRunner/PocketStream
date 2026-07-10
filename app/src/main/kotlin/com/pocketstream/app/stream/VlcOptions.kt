@@ -19,6 +19,15 @@ object VlcOptions {
     private const val UDP_TIMEOUT_MS = 10000
     private const val RTSP_CLIENT_TIMEOUT_S = 10
 
+    // Max RTP packet size for the re-stream server's output. VLC's default
+    // (1400) produces 1428-byte IP datagrams, which exceed narrow VPN tunnel
+    // MTUs — Tailscale's tun is 1280 — forcing IP fragmentation that VPN
+    // packet filters commonly drop: RTSP connects but no video arrives.
+    // 1200 + 28 bytes UDP/IPv4 overhead = 1228, safely under 1280 (and under
+    // the 1232 IPv6 payload limit at that MTU). This does not affect the UDP
+    // camera *input*, which sizes its own receive buffer (7×188) in VLC.
+    private const val RTP_MTU_BYTES = 1200
+
     // LibVLC's constructor mutates the options list (appending --aout, --android-display-chroma,
     // and a chroma format when missing), so this must be a mutable ArrayList. A read-only
     // List (e.g. from buildList) makes LibVLC throw UnsupportedOperationException with no message.
@@ -45,10 +54,12 @@ object VlcOptions {
     /**
      * Options for the re-broadcasting RTSP server.
      * `--rtsp-timeout=0` keeps the server alive indefinitely.
+     * `--mtu` caps outgoing RTP packets so they fit VPN tunnels.
      */
     fun forServer(protocol: StreamSource.Protocol, debug: Boolean): ArrayList<String> = ArrayList<String>().apply {
         add("--network-caching=$NETWORK_CACHING_MS")
         add("--live-caching=$LIVE_CACHING_MS")
+        add("--mtu=$RTP_MTU_BYTES")
         when (protocol) {
             StreamSource.Protocol.RTSP -> add("--rtsp-tcp")
             StreamSource.Protocol.UDP -> add("--udp-timeout=$UDP_TIMEOUT_MS")
