@@ -56,18 +56,18 @@ class VlcOptionsTest {
     }
 
     @Test
-    fun `soutRtsp builds rtp sout with normalized path`() {
+    fun `soutRtsp builds rtp sout bound to the given host with normalized path`() {
         assertEquals(
-            ":sout=#rtp{sdp=rtsp://0.0.0.0:8554/stream-abc}",
-            VlcOptions.Media.soutRtsp(8554, "/stream-abc"),
+            ":sout=#rtp{sdp=rtsp://100.64.0.1:8554/stream-abc}",
+            VlcOptions.Media.soutRtsp("100.64.0.1", 8554, "/stream-abc"),
         )
     }
 
     @Test
     fun `soutRtsp prepends slash when path missing one`() {
         assertEquals(
-            ":sout=#rtp{sdp=rtsp://0.0.0.0:8554/stream}",
-            VlcOptions.Media.soutRtsp(8554, "stream"),
+            ":sout=#rtp{sdp=rtsp://192.168.1.5:8554/stream}",
+            VlcOptions.Media.soutRtsp("192.168.1.5", 8554, "stream"),
         )
     }
 

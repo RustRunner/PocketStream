@@ -83,6 +83,12 @@ class RtspServerService : LifecycleService() {
     private var cachedLocalIp: String? = null
     private var ipRefreshTickCount = 0
 
+    // The address the sout is actually bound to (null when the pipeline had
+    // to fall back to 0.0.0.0). Displayed URLs must use this, not the
+    // periodically refreshed cachedLocalIp, or clients get a URL that
+    // doesn't match the listening socket.
+    private var boundHost: String? = null
+
     /**
      * Gets the stream path, including token if configured.
      * @return Stream path like "/stream" or "/stream-abc123def456"
@@ -160,14 +166,17 @@ class RtspServerService : LifecycleService() {
         // Format uptime
         val uptimeText = TimeUtils.formatUptime(uptimeSeconds)
 
-        val localIp = cachedLocalIp ?: "unknown"
-        val streamUrl = "rtsp://$localIp:$rtspPort${getStreamPath()}"
+        // Never put the tokenized stream URL in the notification — it is
+        // visible on the lock screen. Show only host:port; the full URL is
+        // available in the app's RTSP card.
+        val localIp = boundHost ?: cachedLocalIp ?: "unknown"
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.rtsp_notification_title))
-            .setContentText("$streamUrl | Uptime: $uptimeText")
+            .setContentText("$localIp:$rtspPort | Uptime: $uptimeText")
             .setSmallIcon(R.drawable.ic_broadcast)
             .setOngoing(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentIntent(openPendingIntent)
             .addAction(
                 android.R.drawable.ic_media_pause,
@@ -210,9 +219,18 @@ class RtspServerService : LifecycleService() {
         }
 
         // Create media with sout for RTSP streaming.
-        // VlcOptions.Media.soutRtsp binds to 0.0.0.0 to allow remote access (WiFi, Tailscale, etc.)
+        // Bind to the selected local interface (Tailscale IP preferred) rather
+        // than 0.0.0.0, so the server is not reachable on every interface
+        // (including cellular). Falls back to all-interfaces only when no
+        // local address could be determined.
+        cachedLocalIp = getLocalIpAddress()
+        boundHost = cachedLocalIp
+        val bindHost = cachedLocalIp ?: run {
+            Log.w(TAG, "No local IP resolved; falling back to 0.0.0.0 bind")
+            "0.0.0.0"
+        }
         val media = Media(libVLC, Uri.parse(inputUrl))
-        media.addOption(VlcOptions.Media.soutRtsp(rtspPort, getStreamPath()))
+        media.addOption(VlcOptions.Media.soutRtsp(bindHost, rtspPort, getStreamPath()))
         media.addOption(VlcOptions.Media.SOUT_KEEP)
         media.addOption(VlcOptions.Media.NETWORK_CACHING)
 
@@ -279,6 +297,7 @@ class RtspServerService : LifecycleService() {
             // Update state
             isStreaming = false
             currentBandwidth = 0
+            boundHost = null
 
             // Publish final default state so the UI clears.
             RtspServerStatusBus.reset()
@@ -428,7 +447,7 @@ class RtspServerService : LifecycleService() {
             0L
         }
 
-        val localIp = cachedLocalIp
+        val localIp = boundHost ?: cachedLocalIp
         val streamUrl = if (localIp != null && isStreaming) {
             "rtsp://$localIp:$rtspPort${getStreamPath()}"
         } else {

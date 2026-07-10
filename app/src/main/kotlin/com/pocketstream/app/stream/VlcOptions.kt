@@ -64,11 +64,16 @@ object VlcOptions {
         const val SOUT_KEEP = ":sout-keep"
 
         /**
-         * Builds the `:sout` option to re-broadcast as RTSP on `0.0.0.0:port/path`.
+         * Builds the `:sout` option to re-broadcast as RTSP on `host:port/path`.
+         *
+         * [host] should be the selected local interface address (Tailscale IP
+         * when present) so the server is not exposed on every interface —
+         * including cellular. Pass "0.0.0.0" only as a last-resort fallback
+         * when no local address could be determined.
          */
-        fun soutRtsp(port: Int, path: String): String {
+        fun soutRtsp(host: String, port: Int, path: String): String {
             val normalizedPath = if (path.startsWith("/")) path else "/$path"
-            return ":sout=#rtp{sdp=rtsp://0.0.0.0:$port$normalizedPath}"
+            return ":sout=#rtp{sdp=rtsp://$host:$port$normalizedPath}"
         }
 
         /**

@@ -5,8 +5,8 @@
   </div>
 
 PocketStream is a professional-grade Android video utility for direct IP camera monitoring and relay. It transforms your
-  phone into a portable control center, offering low-latency UDP/RTSP playback, high-quality media capture, and a secure,
-  authenticated RTSP re-streaming server for sharing local camera feeds over WiFi or Cellular.
+  phone into a portable control center, offering low-latency UDP/RTSP playback, high-quality media capture, and a
+  token-protected RTSP re-streaming server for sharing local camera feeds over WiFi or Cellular.
 
 ## Features
 
@@ -80,6 +80,8 @@ PocketStream can act as a secure gateway to share your local camera with the wor
 
 1. **Enable Server:** In Settings, toggle **RTSP Server** to ON.
 2. **Security:** A unique **Stream Token** is generated automatically. Use the "Regenerate" button to cycle this token at any time.
+
+   > **What the token does (and doesn't do):** the token keeps the stream path secret, but RTSP itself is cleartext and unauthenticated — anyone who can observe traffic on the network can recover the URL. The server binds only to the selected interface (the Tailscale IP when present, otherwise the primary local interface). For viewing across untrusted networks, share the stream over Tailscale so the transport is encrypted end-to-end.
 3. **Tailscale VPN:**
     - Install and sign into **Tailscale** on your phone.
     - PocketStream will detect your VPN IP automatically.

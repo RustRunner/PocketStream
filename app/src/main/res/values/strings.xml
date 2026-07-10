@@ -60,6 +60,7 @@
     <string name="camera_username_label">Username</string>
     <string name="camera_password_label">Password</string>
     <string name="camera_credentials_info">Most IP cameras require credentials to access RTSP streams. Leave blank if your camera allows anonymous access.</string>
+    <string name="secure_storage_unavailable">Secure storage is unavailable on this device — camera credential saving is disabled.</string>
     <string name="camera_input_udp_info">Camera pushes UDP video to this device on the configured port.</string>
 
     <!-- Stream Port -->

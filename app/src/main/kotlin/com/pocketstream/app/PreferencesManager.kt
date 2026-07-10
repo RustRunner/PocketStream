@@ -44,14 +44,24 @@ class PreferencesManager(context: Context) {
         private const val KEY_RTSP_TOKEN = "rtsp_token"
         private const val DEFAULT_RTSP_PORT = 8554
         private const val TOKEN_LENGTH = 16
+
+        // Process-lifetime token used when secure storage is unavailable, so
+        // the settings display and the running server still agree on one
+        // token. Companion-level because multiple PreferencesManager
+        // instances exist (activity + settings fragment).
+        @Volatile
+        private var inMemoryToken: String? = null
     }
 
     // Regular preferences for non-sensitive settings
     private val sharedPreferences: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    // Encrypted preferences for sensitive data (credentials)
-    private val securePreferences: SharedPreferences = try {
+    // Encrypted preferences for sensitive data (credentials). Null when the
+    // device cannot provide encrypted storage — credential saving is then
+    // disabled entirely rather than silently downgrading passwords to
+    // plaintext SharedPreferences.
+    private val securePreferences: SharedPreferences? = try {
         val masterKey = MasterKey.Builder(context)
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
             .build()
@@ -64,10 +74,17 @@ class PreferencesManager(context: Context) {
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
     } catch (e: Exception) {
-        // Fallback to regular SharedPreferences if encryption fails
-        Log.e(TAG, "Failed to create encrypted preferences, using fallback", e)
-        context.getSharedPreferences(SECURE_PREFS_NAME, Context.MODE_PRIVATE)
+        Log.e(TAG, "Encrypted preferences unavailable — credential saving disabled", e)
+        null
     }
+
+    /**
+     * False when EncryptedSharedPreferences could not be created. The UI uses
+     * this to disable credential inputs and warn the user instead of storing
+     * secrets in plaintext.
+     */
+    val isSecureStorageAvailable: Boolean
+        get() = securePreferences != null
 
     /**
      * Gets the saved stream port.
@@ -119,19 +136,27 @@ class PreferencesManager(context: Context) {
     }
 
     fun getCameraUsername(): String {
-        return securePreferences.getString(KEY_CAMERA_USERNAME, "") ?: ""
+        return securePreferences?.getString(KEY_CAMERA_USERNAME, "") ?: ""
     }
 
     fun saveCameraUsername(username: String) {
-        securePreferences.edit().putString(KEY_CAMERA_USERNAME, username).apply()
+        val prefs = securePreferences ?: run {
+            Log.w(TAG, "Secure storage unavailable — refusing to save camera username")
+            return
+        }
+        prefs.edit().putString(KEY_CAMERA_USERNAME, username).apply()
     }
 
     fun getCameraPassword(): String {
-        return securePreferences.getString(KEY_CAMERA_PASSWORD, "") ?: ""
+        return securePreferences?.getString(KEY_CAMERA_PASSWORD, "") ?: ""
     }
 
     fun saveCameraPassword(password: String) {
-        securePreferences.edit().putString(KEY_CAMERA_PASSWORD, password).apply()
+        val prefs = securePreferences ?: run {
+            Log.w(TAG, "Secure storage unavailable — refusing to save camera password")
+            return
+        }
+        prefs.edit().putString(KEY_CAMERA_PASSWORD, password).apply()
     }
 
     /**
@@ -188,7 +213,9 @@ class PreferencesManager(context: Context) {
      * @return The stream token (16 character hex string).
      */
     fun getRtspToken(): String {
-        var token = securePreferences.getString(KEY_RTSP_TOKEN, "") ?: ""
+        val prefs = securePreferences
+            ?: return inMemoryToken ?: generateToken().also { inMemoryToken = it }
+        var token = prefs.getString(KEY_RTSP_TOKEN, "") ?: ""
         if (token.isBlank()) {
             token = generateToken()
             saveRtspToken(token)
@@ -198,11 +225,16 @@ class PreferencesManager(context: Context) {
 
     /**
      * Saves the RTSP stream token.
-     * Stored in encrypted preferences.
+     * Stored in encrypted preferences; held in memory for the life of the
+     * process when secure storage is unavailable.
      * @param token The token to save.
      */
     fun saveRtspToken(token: String) {
-        securePreferences.edit().putString(KEY_RTSP_TOKEN, token).apply()
+        val prefs = securePreferences ?: run {
+            inMemoryToken = token
+            return
+        }
+        prefs.edit().putString(KEY_RTSP_TOKEN, token).apply()
     }
 
     /**

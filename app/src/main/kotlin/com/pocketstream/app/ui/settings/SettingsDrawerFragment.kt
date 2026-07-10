@@ -160,6 +160,18 @@ class SettingsDrawerFragment : Fragment(R.layout.nav_drawer_settings) {
         cameraPasswordInput.setText(preferencesManager.getCameraPassword())
         streamPortInput.setText(preferencesManager.getStreamPort().toString())
 
+        // Loud failure mode: if the device can't provide encrypted storage,
+        // disable credential entry instead of silently storing plaintext.
+        if (!preferencesManager.isSecureStorageAvailable) {
+            cameraUsernameInput.isEnabled = false
+            cameraPasswordInput.isEnabled = false
+            Toast.makeText(
+                requireContext(),
+                getString(R.string.secure_storage_unavailable),
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+
         // Listeners
         btnProtocolRtsp.setOnClickListener {
             preferencesManager.setInputProtocol(PreferencesManager.InputProtocol.RTSP)
