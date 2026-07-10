@@ -6,6 +6,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -24,7 +26,11 @@ import androidx.drawerlayout.widget.DrawerLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
 import com.pocketstream.app.databinding.ActivityMainBinding
+import com.pocketstream.app.databinding.DialogQrCodeBinding
 import com.pocketstream.app.manager.TetheringManager
 import com.pocketstream.app.network.NetworkInterfaceScanner
 import com.pocketstream.app.network.NetworkScanner
@@ -40,6 +46,7 @@ class MainActivity : AppCompatActivity(), SettingsDrawerFragment.Callbacks {
     companion object {
         private const val TAG = "MainActivity"
         const val EXTRA_STREAM_URL = "extra_stream_url"
+        private const val QR_BITMAP_SIZE_PX = 768
     }
 
     private lateinit var binding: ActivityMainBinding
@@ -230,7 +237,7 @@ class MainActivity : AppCompatActivity(), SettingsDrawerFragment.Callbacks {
         if (status.isStreaming) {
             binding.launchRtspButton.text = getString(R.string.stop_rtsp)
             binding.rtspUrlValue.text = status.streamUrl ?: "Starting..."
-            binding.copyRtspUrlButton.isEnabled = status.streamUrl != null
+            binding.qrRtspUrlButton.isEnabled = status.streamUrl != null
             binding.rtspCredentialsValue.text = getString(R.string.rtsp_auth_active)
             binding.rtspUptimeValue.text = TimeUtils.formatUptime(status.uptimeSeconds)
             binding.rtspBandwidthValue.text = formatBandwidth(status.bandwidthBytesPerSec)
@@ -241,7 +248,7 @@ class MainActivity : AppCompatActivity(), SettingsDrawerFragment.Callbacks {
             } else {
                 getString(R.string.rtsp_url_not_available)
             }
-            binding.copyRtspUrlButton.isEnabled = false
+            binding.qrRtspUrlButton.isEnabled = false
             binding.rtspCredentialsValue.text = getString(R.string.rtsp_auth_configured)
             binding.rtspUptimeValue.text = getString(R.string.rtsp_uptime_default)
             binding.rtspBandwidthValue.text = getString(R.string.rtsp_bandwidth_default)
@@ -357,13 +364,58 @@ class MainActivity : AppCompatActivity(), SettingsDrawerFragment.Callbacks {
             toggleRtspServer()
         }
 
-        // Set up copy URL button
-        binding.copyRtspUrlButton.setOnClickListener {
+        // QR button pops the scannable stream URL; tapping the URL text
+        // itself copies it to the clipboard.
+        binding.qrRtspUrlButton.setOnClickListener {
+            showQrCodeDialog()
+        }
+        binding.rtspUrlValue.setOnClickListener {
             copyRtspUrlToClipboard()
         }
 
         // Initialize card state based on settings
         updateRtspCardState()
+    }
+
+    /**
+     * Shows a modal with a large QR code of the current stream URL, scannable
+     * by another phone (VLC registers the rtsp: scheme, so most scanner apps
+     * offer to open it directly).
+     */
+    private fun showQrCodeDialog() {
+        val url = viewModel.rtspServerStatus.value.streamUrl ?: return
+
+        val dialogBinding = DialogQrCodeBinding.inflate(layoutInflater)
+        dialogBinding.qrCodeImage.setImageBitmap(generateQrBitmap(url, QR_BITMAP_SIZE_PX))
+        dialogBinding.qrCodeUrl.text = url
+
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.qr_dialog_title))
+            .setView(dialogBinding.root)
+            .setPositiveButton("OK") { dialog, _ -> dialog.dismiss() }
+            .show()
+    }
+
+    /**
+     * Renders [content] as a black-on-white QR bitmap. White background is
+     * required — camera scanners struggle with dark-theme quiet zones.
+     */
+    private fun generateQrBitmap(content: String, sizePx: Int): Bitmap {
+        val matrix = QRCodeWriter().encode(
+            content,
+            BarcodeFormat.QR_CODE,
+            sizePx,
+            sizePx,
+            mapOf(EncodeHintType.MARGIN to 1),
+        )
+        val pixels = IntArray(sizePx * sizePx)
+        for (y in 0 until sizePx) {
+            val offset = y * sizePx
+            for (x in 0 until sizePx) {
+                pixels[offset + x] = if (matrix.get(x, y)) Color.BLACK else Color.WHITE
+            }
+        }
+        return Bitmap.createBitmap(pixels, sizePx, sizePx, Bitmap.Config.RGB_565)
     }
 
     /**
@@ -381,7 +433,7 @@ class MainActivity : AppCompatActivity(), SettingsDrawerFragment.Callbacks {
         // Button is only enabled when all conditions are met
         val canStartRtsp = isEnabledInSettings && hasConnection
         binding.launchRtspButton.isEnabled = canStartRtsp
-        binding.copyRtspUrlButton.isEnabled = canStartRtsp && isStreaming
+        binding.qrRtspUrlButton.isEnabled = canStartRtsp && isStreaming
 
         // Update URL and values based on settings
         if (!isEnabledInSettings) {

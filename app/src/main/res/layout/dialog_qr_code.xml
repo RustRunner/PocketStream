@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Deliberately white-on-dark-text regardless of theme: QR codes need a
+     bright quiet zone to scan reliably from another phone's camera. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@android:color/white"
+    android:padding="24dp">
+
+    <ImageView
+        android:id="@+id/qrCodeImage"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:adjustViewBounds="true"
+        android:contentDescription="@string/qr_dialog_title"
+        tools:ignore="ContentDescription" />
+
+    <TextView
+        android:id="@+id/qrCodeUrl"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:gravity="center"
+        android:textColor="#212121"
+        android:textSize="12sp"
+        android:fontFamily="monospace"
+        tools:text="rtsp://100.64.0.1:8554/stream-abc123" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center"
+        android:text="@string/qr_dialog_hint"
+        android:textColor="#757575"
+        android:textSize="12sp" />
+
+</LinearLayout>

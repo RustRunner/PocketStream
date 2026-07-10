@@ -153,3 +153,4 @@ This project is licensed under the [GNU General Public License v3.0](LICENSE).
 | AndroidX | Apache 2.0 |
 | Material Components | Apache 2.0 |
 | Kotlin Coroutines | Apache 2.0 |
+| [ZXing Core](https://github.com/zxing/zxing) | Apache 2.0 |

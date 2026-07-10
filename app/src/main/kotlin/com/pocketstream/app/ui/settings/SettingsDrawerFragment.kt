@@ -344,6 +344,10 @@ class SettingsDrawerFragment : Fragment(R.layout.nav_drawer_settings) {
             |Kotlin Coroutines
             |License: Apache 2.0
             |
+            |ZXing ("Zebra Crossing") Core
+            |License: Apache 2.0
+            |https://github.com/zxing/zxing
+            |
             |Full license details available at:
             |https://github.com/RustRunner/PocketStream
         """.trimMargin()

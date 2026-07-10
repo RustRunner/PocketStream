@@ -88,6 +88,9 @@
     <string name="rtsp_error">Failed to start RTSP server: %s</string>
     <string name="rtsp_url_label">RTSP URL:</string>
     <string name="rtsp_url_copied">RTSP URL copied to clipboard</string>
+    <string name="qr_show_stream">Show stream QR code</string>
+    <string name="qr_dialog_title">Scan to View Stream</string>
+    <string name="qr_dialog_hint">Scan with another phone to open the stream in VLC.</string>
     <string name="rtsp_connect_first">Connect to camera first</string>
     <string name="rtsp_not_streaming">Not streaming</string>
 

@@ -450,7 +450,7 @@
                         app:layout_constraintStart_toStartOf="parent"
                         app:layout_constraintTop_toBottomOf="@id/rtspServerDescription" />
 
-                    <!-- Stream URL Value with Copy Button -->
+                    <!-- Stream URL Value (tap to copy) with QR Button -->
                     <LinearLayout
                         android:id="@+id/rtspUrlContainer"
                         android:layout_width="0dp"
@@ -464,13 +464,13 @@
                         app:layout_constraintBottom_toBottomOf="@id/rtspUrlLabel">
 
                         <com.google.android.material.button.MaterialButton
-                            android:id="@+id/copyRtspUrlButton"
+                            android:id="@+id/qrRtspUrlButton"
                             style="@style/Widget.Material3.Button.IconButton"
                             android:layout_width="32dp"
                             android:layout_height="32dp"
                             android:layout_marginEnd="4dp"
-                            android:contentDescription="Copy RTSP URL"
-                            app:icon="@android:drawable/ic_menu_share"
+                            android:contentDescription="@string/qr_show_stream"
+                            app:icon="@drawable/ic_qr_code"
                             app:iconTint="@color/accent"
                             app:iconGravity="textStart"
                             app:strokeWidth="0dp"
@@ -481,6 +481,7 @@
                             android:id="@+id/rtspUrlValue"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
                             android:text="@string/rtsp_url_not_available"
                             android:textAppearance="@style/TextAppearance.PocketStream.Body1"
                             android:textColor="@color/accent"
