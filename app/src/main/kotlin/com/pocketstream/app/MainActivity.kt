@@ -577,14 +577,9 @@ class MainActivity : AppCompatActivity(), SettingsDrawerFragment.Callbacks {
         updateRtspCardState()
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        // Stop RTSP server if running.
-        if (viewModel.rtspServerStatus.value.isStreaming) {
-            Log.d(TAG, "Stopping RTSP server on app close")
-            stopRtspServerService()
-        }
-        Log.d(TAG, "MainActivity destroyed")
-    }
+    // NOTE: no onDestroy override. The RTSP server is a foreground service and
+    // must survive activity destruction (back-press, split-screen, config
+    // changes) — that is its entire purpose. It is stopped explicitly via the
+    // STOP SERVER button or the notification's Stop action.
 }
 
