@@ -13,6 +13,12 @@ data class RtspServerStatus(
     val uptimeSeconds: Long = 0,
     val bandwidthBytesPerSec: Long = 0,
     val errorMessage: String? = null,
+    /**
+     * The local UDP port the server is consuming as input, or null when the
+     * input is not UDP (or not streaming). Lets the UI block Live View from
+     * binding the same UDP listener port while the server holds it.
+     */
+    val udpInputPort: Int? = null,
 )
 
 /**

@@ -43,6 +43,7 @@
     <string name="error_no_devices">No devices found on network. Make sure camera is connected.</string>
     <string name="error_scan_exception">Scan failed: %s</string>
     <string name="error_no_target_ip">No target IP detected. Please scan network first.</string>
+    <string name="error_udp_port_busy">UDP port %1$d is in use by the RTSP server. Stop the server before opening Live View.</string>
     <!-- Settings Drawer -->
     <string name="settings_title">Settings</string>
     <string name="about_tab_title">About</string>

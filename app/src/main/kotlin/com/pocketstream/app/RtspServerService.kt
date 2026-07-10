@@ -111,11 +111,19 @@ class RtspServerService : LifecycleService() {
         super.onStartCommand(intent, flags, startId)
         when (intent?.action) {
             ACTION_START -> {
-                inputUrl = intent.getStringExtra(EXTRA_INPUT_URL) ?: "udp://@:8600"
-                rtspPort = intent.getIntExtra(EXTRA_RTSP_PORT, 8554)
-                streamToken = intent.getStringExtra(EXTRA_TOKEN) ?: ""
-                reconnectAttempts = 0
-                startRtspServer()
+                // Validate-then-mutate: a START while already streaming must
+                // not overwrite the live pipeline's config, or the published
+                // URL/notification would advertise a token/port VLC isn't
+                // actually serving.
+                if (isStreaming) {
+                    Log.w(TAG, "ACTION_START while already streaming — ignored; stop the server first to apply new settings")
+                } else {
+                    inputUrl = intent.getStringExtra(EXTRA_INPUT_URL) ?: "udp://@:8600"
+                    rtspPort = intent.getIntExtra(EXTRA_RTSP_PORT, 8554)
+                    streamToken = intent.getStringExtra(EXTRA_TOKEN) ?: ""
+                    reconnectAttempts = 0
+                    startRtspServer()
+                }
             }
             ACTION_STOP -> {
                 stopRtspServer()
@@ -454,6 +462,12 @@ class RtspServerService : LifecycleService() {
             null
         }
 
+        val udpInputPort = if (isStreaming && StreamSource.protocolOf(inputUrl) == StreamSource.Protocol.UDP) {
+            inputUrl.substringAfterLast(":").toIntOrNull()
+        } else {
+            null
+        }
+
         RtspServerStatusBus.update(
             RtspServerStatus(
                 isStreaming = isStreaming,
@@ -461,6 +475,7 @@ class RtspServerService : LifecycleService() {
                 uptimeSeconds = uptimeSeconds,
                 bandwidthBytesPerSec = currentBandwidth,
                 errorMessage = error,
+                udpInputPort = udpInputPort,
             )
         )
     }

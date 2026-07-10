@@ -523,7 +523,15 @@ class MainActivity : AppCompatActivity(), SettingsDrawerFragment.Callbacks {
                 Toast.makeText(this, getString(R.string.error_scan_first), Toast.LENGTH_SHORT).show()
                 return
             }
-            StreamSource.Udp(preferencesManager.getStreamPort())
+            val udpPort = preferencesManager.getStreamPort()
+            // Two LibVLC instances cannot share one UDP listener port. If the
+            // re-stream server is already consuming this port, block Live
+            // View instead of producing undefined packet delivery.
+            if (viewModel.rtspServerStatus.value.udpInputPort == udpPort) {
+                Toast.makeText(this, getString(R.string.error_udp_port_busy, udpPort), Toast.LENGTH_LONG).show()
+                return
+            }
+            StreamSource.Udp(udpPort)
         }
 
         val intent = Intent(this, FullscreenVideoActivity::class.java).apply {
