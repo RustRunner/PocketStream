@@ -1,21 +1,16 @@
 package com.pocketstream.app
 
 import com.pocketstream.app.BuildConfig
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Rect
-import android.media.MediaScannerConnection
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.os.Environment
 import android.os.Handler
 import android.os.Looper
-import android.provider.MediaStore
 import android.view.PixelCopy
 import android.util.Log
 import android.view.SurfaceHolder
@@ -35,11 +30,13 @@ import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.interfaces.IVLCVout
 import com.pocketstream.app.databinding.ActivityFullscreenVideoBinding
+import com.pocketstream.app.media.MediaSaver
 import com.pocketstream.app.stream.StreamSource
 import com.pocketstream.app.stream.VlcOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -57,9 +54,15 @@ class FullscreenVideoActivity : AppCompatActivity() {
         private const val STALE_THRESHOLD_MS = 3000L
         private const val HEALTH_CHECK_INTERVAL_MS = 500L
         private const val RTSP_RECONNECT_DELAY_MS = 2000L
+
+        // Process-lifetime scope so a recording save started from onDestroy
+        // completes even after the activity is gone. Uses only the
+        // application context (via MediaSaver) — no activity reference.
+        private val saveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 
     private lateinit var binding: ActivityFullscreenVideoBinding
+    private val mediaSaver by lazy { MediaSaver(applicationContext) }
     private var libVLC: LibVLC? = null
     private var mediaPlayer: MediaPlayer? = null
     private var streamUrl: String? = null
@@ -152,9 +155,8 @@ class FullscreenVideoActivity : AppCompatActivity() {
                 bitmap,
                 { copyResult ->
                     if (copyResult == PixelCopy.SUCCESS) {
-                        // Save bitmap on background thread
-                        lifecycleScope.launch(Dispatchers.IO) {
-                            saveBitmapToFile(bitmap)
+                        lifecycleScope.launch {
+                            saveScreenshot(bitmap)
                         }
                     } else {
                         bitmap.recycle()
@@ -182,89 +184,16 @@ class FullscreenVideoActivity : AppCompatActivity() {
     }
 
     /**
-     * Saves a bitmap to file in the Pictures directory.
-     * Uses MediaStore API for Android 10+ compatibility.
+     * Saves a captured frame via [MediaSaver] and reports the outcome.
      */
-    private suspend fun saveBitmapToFile(bitmap: Bitmap) {
-        try {
-            val timestamp = TimeUtils.generateTimestamp()
-            val filename = "PS_Screenshot_$timestamp.jpg"
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                // Use MediaStore for Android 10+
-                val contentValues = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, filename)
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/PocketStream")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
-                }
-
-                val resolver = contentResolver
-                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-
-                if (uri != null) {
-                    resolver.openOutputStream(uri)?.use { out ->
-                        bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
-                    }
-
-                    // Mark as complete
-                    contentValues.clear()
-                    contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
-                    resolver.update(uri, contentValues, null, null)
-
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(
-                            this@FullscreenVideoActivity,
-                            "Screenshot saved to Pictures/PocketStream/$filename",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                    Log.d(TAG, "Screenshot saved via MediaStore: $filename")
-                } else {
-                    throw Exception("Failed to create MediaStore entry")
-                }
-            } else {
-                // Legacy method for Android 9 and below
-                val picturesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
-                val appDir = File(picturesDir, "PocketStream")
-                appDir.mkdirs()
-
-                val file = File(appDir, filename)
-
-                java.io.FileOutputStream(file).use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
-                }
-
-                // Notify media scanner
-                MediaScannerConnection.scanFile(
-                    this@FullscreenVideoActivity,
-                    arrayOf(file.absolutePath),
-                    arrayOf("image/jpeg"),
-                    null
-                )
-
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(
-                        this@FullscreenVideoActivity,
-                        "Screenshot saved to Pictures/PocketStream/$filename",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-                Log.d(TAG, "Screenshot saved: ${file.absolutePath}")
-            }
-
-            bitmap.recycle()
-
-        } catch (e: Exception) {
-            Log.e(TAG, "Error saving screenshot", e)
-            bitmap.recycle()
-            withContext(Dispatchers.Main) {
-                Toast.makeText(
-                    this@FullscreenVideoActivity,
-                    "Failed to save screenshot: ${e.message}",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
+    private suspend fun saveScreenshot(bitmap: Bitmap) {
+        val filename = "PS_Screenshot_${TimeUtils.generateTimestamp()}.jpg"
+        val result = mediaSaver.saveScreenshot(bitmap, filename)
+        bitmap.recycle()
+        result.onSuccess { path ->
+            Toast.makeText(this, "Screenshot saved to $path", Toast.LENGTH_LONG).show()
+        }.onFailure { e ->
+            Toast.makeText(this, "Failed to save screenshot: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -372,13 +301,23 @@ class FullscreenVideoActivity : AppCompatActivity() {
             // Update UI
             updateRecordingUI(false)
 
-            // Copy recording from cache to MediaStore on background thread.
-            // Use a standalone CoroutineScope so the save completes even if
-            // the activity is destroyed (e.g., when called from onDestroy).
+            // mediaPlayer.stop() above finalized the MP4 muxer, so the copy
+            // reads a complete file even if the player is released right
+            // after (the onDestroy path). saveScope + application context
+            // let the save outlive the activity without leaking it.
             val tempFile = recordingFile
+            recordingFile = null
             if (tempFile != null && tempFile.exists()) {
-                CoroutineScope(Dispatchers.IO).launch {
-                    saveRecordingToMediaStore(tempFile)
+                val appContext = applicationContext
+                saveScope.launch {
+                    val result = mediaSaver.saveRecording(tempFile, tempFile.name)
+                    withContext(Dispatchers.Main) {
+                        result.onSuccess { path ->
+                            Toast.makeText(appContext, "Recording saved to $path", Toast.LENGTH_LONG).show()
+                        }.onFailure { e ->
+                            Toast.makeText(appContext, "Failed to save recording: ${e.message}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 }
             } else {
                 Toast.makeText(this, "Recording file not found", Toast.LENGTH_SHORT).show()
@@ -387,91 +326,6 @@ class FullscreenVideoActivity : AppCompatActivity() {
         } catch (e: Exception) {
             Log.e(TAG, "Error stopping recording", e)
             Toast.makeText(this, "Error stopping recording: ${e.message}", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    /**
-     * Copies recording from cache to MediaStore for gallery visibility.
-     */
-    private suspend fun saveRecordingToMediaStore(tempFile: File) {
-        try {
-            val filename = tempFile.name
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                // Use MediaStore for Android 10+
-                val contentValues = ContentValues().apply {
-                    put(MediaStore.Video.Media.DISPLAY_NAME, filename)
-                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                    put(MediaStore.Video.Media.RELATIVE_PATH, "Pictures/PocketStream")
-                    put(MediaStore.Video.Media.IS_PENDING, 1)
-                }
-
-                val resolver = contentResolver
-                val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, contentValues)
-
-                if (uri != null) {
-                    resolver.openOutputStream(uri)?.use { out ->
-                        tempFile.inputStream().use { input ->
-                            input.copyTo(out)
-                        }
-                    }
-
-                    // Mark as complete
-                    contentValues.clear()
-                    contentValues.put(MediaStore.Video.Media.IS_PENDING, 0)
-                    resolver.update(uri, contentValues, null, null)
-
-                    // Delete temp file
-                    tempFile.delete()
-
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(
-                            applicationContext,
-                            "Recording saved to Pictures/PocketStream/$filename",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                    Log.i(TAG, "Recording saved via MediaStore: $filename")
-                } else {
-                    throw Exception("Failed to create MediaStore entry")
-                }
-            } else {
-                // Legacy method for Android 9 and below - copy to Pictures
-                val picturesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
-                val appDir = File(picturesDir, "PocketStream")
-                appDir.mkdirs()
-
-                val destFile = File(appDir, filename)
-                tempFile.copyTo(destFile, overwrite = true)
-                tempFile.delete()
-
-                // Notify media scanner
-                MediaScannerConnection.scanFile(
-                    this@FullscreenVideoActivity,
-                    arrayOf(destFile.absolutePath),
-                    arrayOf("video/mp4"),
-                    null
-                )
-
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(
-                        this@FullscreenVideoActivity,
-                        "Recording saved to Pictures/PocketStream/$filename",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-                Log.i(TAG, "Recording saved: ${destFile.absolutePath}")
-            }
-
-        } catch (e: Exception) {
-            Log.e(TAG, "Error saving recording to MediaStore", e)
-            withContext(Dispatchers.Main) {
-                Toast.makeText(
-                    applicationContext,
-                    "Failed to save recording: ${e.message}",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
         }
     }
 
