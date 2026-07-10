@@ -1,158 +1,130 @@
 package com.pocketstream.app
 
-import org.junit.Assert.*
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
 /**
- * Unit tests for PreferencesManager constants and utility methods.
- * Note: Full integration tests would require Android instrumentation tests.
+ * Round-trip tests for [PreferencesManager] against real SharedPreferences
+ * under Robolectric. These invoke the actual class under test — replacing
+ * the previous suite that only asserted local variables against themselves.
+ *
+ * EncryptedSharedPreferences depends on AndroidKeyStore, which Robolectric
+ * does not provide, so these tests also exercise the loud-failure path:
+ * credential saving must be disabled (never silently stored in plaintext).
  */
+@RunWith(RobolectricTestRunner::class)
 class PreferencesManagerTest {
 
-    // ========== Constants Tests ==========
+    private val context: Context = ApplicationProvider.getApplicationContext()
+
+    private fun manager() = PreferencesManager(context)
+
+    // ========== Non-sensitive settings: real round trips ==========
 
     @Test
-    fun `default stream port is 8600`() {
-        // Verify expected default value
-        val expectedDefault = 8600
-        assertEquals(expectedDefault, 8600)
+    fun `stream port defaults to 8600 and round-trips`() {
+        assertEquals(8600, manager().getStreamPort())
+        manager().saveStreamPort(9000)
+        // New instance must read the persisted value.
+        assertEquals(9000, manager().getStreamPort())
     }
 
     @Test
-    fun `default RTSP port is 8554`() {
-        // Verify expected default value
-        val expectedDefault = 8554
-        assertEquals(expectedDefault, 8554)
+    fun `input protocol defaults to RTSP and round-trips`() {
+        assertEquals(PreferencesManager.InputProtocol.RTSP, manager().getInputProtocol())
+        manager().setInputProtocol(PreferencesManager.InputProtocol.UDP)
+        assertEquals(PreferencesManager.InputProtocol.UDP, manager().getInputProtocol())
     }
 
     @Test
-    fun `token length is 16 characters`() {
-        // Verify expected token length
-        val expectedLength = 16
-        assertEquals(expectedLength, 16)
+    fun `camera rtsp port and path round-trip`() {
+        val m = manager()
+        assertEquals(554, m.getCameraRtspPort())
+        assertEquals("/live", m.getCameraRtspPath())
+
+        m.saveCameraRtspPort(8554)
+        m.saveCameraRtspPath("/Streaming/Channels/101")
+
+        assertEquals(8554, manager().getCameraRtspPort())
+        assertEquals("/Streaming/Channels/101", manager().getCameraRtspPath())
     }
 
-    // ========== Token Generation Logic Tests ==========
+    @Test
+    fun `rtsp server enabled and port round-trip`() {
+        val m = manager()
+        assertFalse(m.isRtspEnabled())
+        assertEquals(8554, m.getRtspPort())
+
+        m.setRtspEnabled(true)
+        m.saveRtspPort(8555)
+
+        assertTrue(manager().isRtspEnabled())
+        assertEquals(8555, manager().getRtspPort())
+    }
 
     @Test
-    fun `generateToken produces 16 character hex string`() {
-        // Simulate the token generation logic
-        val bytes = ByteArray(8) // 16/2 = 8 bytes
-        java.security.SecureRandom().nextBytes(bytes)
-        val token = bytes.joinToString("") { "%02x".format(it) }
+    fun `buildCameraRtspSource reflects saved settings`() {
+        val m = manager()
+        m.saveCameraRtspPort(554)
+        m.saveCameraRtspPath("live")  // missing slash must be normalized
+
+        val source = m.buildCameraRtspSource("192.168.42.7")
+
+        assertEquals("rtsp://192.168.42.7:554/live", source.toDisplayUrl())
+    }
+
+    // ========== Credentials: encrypted or refused, never plaintext ==========
+
+    @Test
+    fun `credential saving is disabled when secure storage is unavailable`() {
+        val m = manager()
+        m.saveCameraUsername("admin")
+        m.saveCameraPassword("secret")
+
+        if (m.isSecureStorageAvailable) {
+            // Environment provides a keystore: full round trip must work.
+            assertEquals("admin", m.getCameraUsername())
+            assertEquals("secret", m.getCameraPassword())
+        } else {
+            // No keystore (the Robolectric case): saves must be refused and
+            // nothing may land in plaintext prefs under the secure name.
+            assertEquals("", m.getCameraUsername())
+            assertEquals("", m.getCameraPassword())
+            val plaintext = context.getSharedPreferences("pocket_stream_secure_prefs", Context.MODE_PRIVATE)
+            assertFalse(plaintext.contains("camera_username"))
+            assertFalse(plaintext.contains("camera_password"))
+        }
+    }
+
+    // ========== Stream token ==========
+
+    @Test
+    fun `rtsp token is 16-char lowercase hex and stable across calls`() {
+        val m = manager()
+        val token = m.getRtspToken()
 
         assertEquals(16, token.length)
-        assertTrue("Token should be hex string", token.all { it in '0'..'9' || it in 'a'..'f' })
+        assertTrue(
+            "Token should be lowercase hex: $token",
+            token.all { it in '0'..'9' || it in 'a'..'f' },
+        )
+        assertEquals(token, m.getRtspToken())
     }
 
     @Test
-    fun `generateToken produces unique tokens`() {
-        // Generate multiple tokens and verify they're unique
-        val tokens = (1..10).map {
-            val bytes = ByteArray(8)
-            java.security.SecureRandom().nextBytes(bytes)
-            bytes.joinToString("") { "%02x".format(it) }
-        }
+    fun `regenerating the token produces a different value`() {
+        val m = manager()
+        val before = m.getRtspToken()
+        val after = m.regenerateRtspToken()
 
-        val uniqueTokens = tokens.toSet()
-        assertEquals("All tokens should be unique", 10, uniqueTokens.size)
-    }
-
-    @Test
-    fun `token hex format is lowercase`() {
-        val bytes = byteArrayOf(0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11)
-        val token = bytes.joinToString("") { "%02x".format(it) }
-
-        assertTrue("Token should be lowercase", token == token.lowercase())
-    }
-
-    // ========== Credential Validation Logic Tests ==========
-
-    @Test
-    fun `hasCredentials logic returns false for empty username`() {
-        val username = ""
-        val password = "secret"
-        val hasCredentials = username.isNotBlank() && password.isNotBlank()
-        assertFalse(hasCredentials)
-    }
-
-    @Test
-    fun `hasCredentials logic returns false for empty password`() {
-        val username = "admin"
-        val password = ""
-        val hasCredentials = username.isNotBlank() && password.isNotBlank()
-        assertFalse(hasCredentials)
-    }
-
-    @Test
-    fun `hasCredentials logic returns false for both empty`() {
-        val username = ""
-        val password = ""
-        val hasCredentials = username.isNotBlank() && password.isNotBlank()
-        assertFalse(hasCredentials)
-    }
-
-    @Test
-    fun `hasCredentials logic returns true for both set`() {
-        val username = "admin"
-        val password = "secret"
-        val hasCredentials = username.isNotBlank() && password.isNotBlank()
-        assertTrue(hasCredentials)
-    }
-
-    @Test
-    fun `hasCredentials logic returns false for whitespace username`() {
-        val username = "   "
-        val password = "secret"
-        val hasCredentials = username.isNotBlank() && password.isNotBlank()
-        assertFalse(hasCredentials)
-    }
-
-    @Test
-    fun `hasCredentials logic returns false for whitespace password`() {
-        val username = "admin"
-        val password = "   "
-        val hasCredentials = username.isNotBlank() && password.isNotBlank()
-        assertFalse(hasCredentials)
-    }
-
-    // ========== Port Validation Tests ==========
-
-    @Test
-    fun `valid port range lower bound`() {
-        val port = 1
-        assertTrue(port in 1..65535)
-    }
-
-    @Test
-    fun `valid port range upper bound`() {
-        val port = 65535
-        assertTrue(port in 1..65535)
-    }
-
-    @Test
-    fun `common RTSP ports are valid`() {
-        val commonPorts = listOf(554, 8554, 8080, 1935)
-        commonPorts.forEach { port ->
-            assertTrue("Port $port should be valid", port in 1..65535)
-        }
-    }
-
-    @Test
-    fun `zero is invalid port`() {
-        val port = 0
-        assertFalse(port in 1..65535)
-    }
-
-    @Test
-    fun `negative is invalid port`() {
-        val port = -1
-        assertFalse(port in 1..65535)
-    }
-
-    @Test
-    fun `port above 65535 is invalid`() {
-        val port = 65536
-        assertFalse(port in 1..65535)
+        assertNotEquals(before, after)
+        assertEquals(after, m.getRtspToken())
     }
 }
