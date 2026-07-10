@@ -33,3 +33,8 @@
     public static int v(...);
     public static int d(...);
 }
+
+# Tink (via androidx.security:security-crypto) references javax.annotation
+# compile-only annotations that don't exist on Android. Annotation-only —
+# safe to ignore.
+-dontwarn javax.annotation.**
