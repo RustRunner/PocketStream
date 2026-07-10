@@ -622,10 +622,14 @@ class FullscreenVideoActivity : AppCompatActivity() {
                 binding.loadingText.text = "Connecting to stream..."
                 binding.loadingText.visibility = View.VISIBLE
 
-                libVLC = LibVLC(
-                    this@FullscreenVideoActivity,
-                    VlcOptions.forPlayer(protocol, BuildConfig.DEBUG),
-                )
+                // LibVLC construction loads native libraries and can block;
+                // keep it off the main thread.
+                libVLC = withContext(Dispatchers.IO) {
+                    LibVLC(
+                        this@FullscreenVideoActivity,
+                        VlcOptions.forPlayer(protocol, BuildConfig.DEBUG),
+                    )
+                }
                 Log.d(TAG, "LibVLC initialized")
 
                 // Create MediaPlayer

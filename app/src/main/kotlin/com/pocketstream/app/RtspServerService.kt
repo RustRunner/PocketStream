@@ -13,8 +13,11 @@ import androidx.core.app.NotificationCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.Executors
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
@@ -54,9 +57,17 @@ class RtspServerService : LifecycleService() {
         private const val IP_REFRESH_INTERVAL = 10 // Refresh cached IP every 10 seconds
     }
 
-    private var libVLC: LibVLC? = null
-    private var mediaPlayer: MediaPlayer? = null
-    private var isStreaming = false
+    // VLC pipeline setup/teardown can block on network I/O; it runs on
+    // this dedicated single thread so the main thread never janks or ANRs
+    // when streams fail. Fields written from that thread are @Volatile for
+    // visibility from the main thread.
+    private val vlcDispatcher = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "vlc-pipeline")
+    }.asCoroutineDispatcher()
+
+    @Volatile private var libVLC: LibVLC? = null
+    @Volatile private var mediaPlayer: MediaPlayer? = null
+    @Volatile private var isStreaming = false
     private var startTime: Long = 0
     private var uptimeJob: Job? = null
     private var rtspPort: Int = 8554
@@ -80,14 +91,14 @@ class RtspServerService : LifecycleService() {
     private var notificationTickCount = 0
 
     // Cached local IP address (refreshed every IP_REFRESH_INTERVAL ticks)
-    private var cachedLocalIp: String? = null
+    @Volatile private var cachedLocalIp: String? = null
     private var ipRefreshTickCount = 0
 
     // The address the sout is actually bound to (null when the pipeline had
     // to fall back to 0.0.0.0). Displayed URLs must use this, not the
     // periodically refreshed cachedLocalIp, or clients get a URL that
     // doesn't match the listening socket.
-    private var boundHost: String? = null
+    @Volatile private var boundHost: String? = null
 
     /**
      * Gets the stream path, including token if configured.
@@ -126,8 +137,7 @@ class RtspServerService : LifecycleService() {
                 }
             }
             ACTION_STOP -> {
-                stopRtspServer()
-                stopSelf()
+                stopRtspServerAsync()
             }
         }
         return START_NOT_STICKY
@@ -256,41 +266,71 @@ class RtspServerService : LifecycleService() {
             return
         }
 
-        try {
-            Log.d(TAG, "Starting RTSP server: input=${StreamSource.redactUrl(inputUrl)} -> RTSP port $rtspPort")
-            Log.d(TAG, "RTSP stream token: ${if (streamToken.isNotBlank()) "enabled" else "disabled"}")
+        Log.d(TAG, "Starting RTSP server: input=${StreamSource.redactUrl(inputUrl)} -> RTSP port $rtspPort")
+        Log.d(TAG, "RTSP stream token: ${if (streamToken.isNotBlank()) "enabled" else "disabled"}")
 
-            startForeground(NOTIFICATION_ID, createNotification())
-            initializeVlcPipeline()
+        // The notification must be posted promptly on the main thread;
+        // marking isStreaming before the async init lets the ACTION_START
+        // guard reject concurrent config changes during startup.
+        startForeground(NOTIFICATION_ID, createNotification())
+        isStreaming = true
+        startTime = System.currentTimeMillis()
 
-            // Update state
-            isStreaming = true
-            startTime = System.currentTimeMillis()
+        lifecycleScope.launch {
+            try {
+                withContext(vlcDispatcher) { initializeVlcPipeline() }
+                startUptimeTimer()
+                publishStatus()
+                Log.i(TAG, "RTSP server started on port $rtspPort")
+            } catch (e: Exception) {
+                Log.e(TAG, "Error starting RTSP server", e)
+                isStreaming = false
+                withContext(vlcDispatcher) { releaseResources() }
+                publishStatus(error = e.message ?: "Unknown error")
+                stopSelf()
+            }
+        }
+    }
 
-            // Start uptime timer
-            startUptimeTimer()
+    /**
+     * Stops the server with VLC teardown off the main thread, then stops the
+     * service. Used for the user-initiated ACTION_STOP path.
+     */
+    private fun stopRtspServerAsync() {
+        if (!isStreaming) {
+            Log.w(TAG, "RTSP server not currently running")
+            stopSelf()
+            return
+        }
 
-            // Broadcast initial status
-            publishStatus()
+        Log.d(TAG, "Stopping RTSP server")
+        reconnectJob?.cancel()
+        reconnectJob = null
+        stopUptimeTimer()
+        isStreaming = false
+        currentBandwidth = 0
 
-            Log.i(TAG, "RTSP server started on port $rtspPort")
-
-        } catch (e: Exception) {
-            Log.e(TAG, "Error starting RTSP server", e)
-            releaseResources()
-            publishStatus(error = e.message ?: "Unknown error")
+        lifecycleScope.launch {
+            withContext(vlcDispatcher) { releaseResources() }
+            boundHost = null
+            // Publish final default state so the UI clears.
+            RtspServerStatusBus.reset()
+            Log.i(TAG, "RTSP server stopped")
             stopSelf()
         }
     }
 
+    /**
+     * Synchronous stop for onDestroy, where the coroutine scope is about to
+     * be cancelled and teardown must complete before the process may die.
+     */
     private fun stopRtspServer() {
         if (!isStreaming) {
-            Log.w(TAG, "RTSP server not currently running")
             return
         }
 
         try {
-            Log.d(TAG, "Stopping RTSP server")
+            Log.d(TAG, "Stopping RTSP server (synchronous)")
 
             // Cancel any pending reconnect
             reconnectJob?.cancel()
@@ -332,8 +372,13 @@ class RtspServerService : LifecycleService() {
             delay(RECONNECT_DELAY_MS)
 
             try {
-                releaseResources()
-                initializeVlcPipeline()
+                // VLC teardown/rebuild blocks on network I/O — keep it off
+                // the main thread: this is exactly the moment the
+                // stream is failing.
+                withContext(vlcDispatcher) {
+                    releaseResources()
+                    initializeVlcPipeline()
+                }
                 Log.i(TAG, "Reconnect attempt $reconnectAttempts started")
             } catch (e: Exception) {
                 Log.e(TAG, "Error during reconnect attempt $reconnectAttempts", e)
@@ -529,6 +574,7 @@ class RtspServerService : LifecycleService() {
     override fun onDestroy() {
         stopRtspServer()
         super.onDestroy()
+        vlcDispatcher.close()
         Log.d(TAG, "RtspServerService destroyed")
     }
 }
