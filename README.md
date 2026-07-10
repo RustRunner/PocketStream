@@ -28,7 +28,7 @@ PocketStream is a professional-grade Android video utility for direct IP camera 
 
 ## Build
 
-> **Note:** This app was developed on an NVIDIA DGX Spark running ARM64 (aarch64) Linux. The build toolchain — including a custom ARM64-native AAPT2 binary — is configured for that architecture. If you're building on a standard x86_64 machine, you may need to remove or adjust the `android.aapt2FromMavenOverride` line in `gradle.properties`. Your mileage may vary.
+> **Note:** This app was originally developed on an NVIDIA DGX Spark running ARM64 (aarch64) Linux, using a custom ARM64-native AAPT2 binary. The build has since been refactored to be portable: `./gradlew assembleDebug` works out of the box on standard x86_64 machines, and no machine-specific paths are committed. If you're building on an ARM64 host, set `android.aapt2FromMavenOverride=/path/to/arm64/aapt2` in your untracked `~/.gradle/gradle.properties` to restore the custom-toolchain setup.
 
 ```bash
 ./gradlew assembleDebug
@@ -153,4 +153,3 @@ This project is licensed under the [GNU General Public License v3.0](LICENSE).
 | AndroidX | Apache 2.0 |
 | Material Components | Apache 2.0 |
 | Kotlin Coroutines | Apache 2.0 |
-| OkHttp | Apache 2.0 |

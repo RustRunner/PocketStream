@@ -209,18 +209,21 @@ class MainActivity : AppCompatActivity(), SettingsDrawerFragment.Callbacks {
         }
     }
 
-    private fun formatScanError(state: MainViewModel.ScanState.Error): Pair<String, String> = when (state.kind) {
-        MainViewModel.ScanErrorKind.NoTetheringInterface,
-        MainViewModel.ScanErrorKind.NoSubnet ->
-            "Connection Error" to getString(R.string.error_tethering_check_settings)
-        MainViewModel.ScanErrorKind.DnsResolution ->
-            "Connection Error" to "DNS resolution failed: ${state.detail ?: "unknown"}"
-        MainViewModel.ScanErrorKind.NetworkIo ->
-            "Connection Error" to "Network I/O error: ${state.detail ?: "unknown"}"
-        MainViewModel.ScanErrorKind.PermissionDenied ->
-            "Permission Error" to "Required permission denied: ${state.detail ?: "unknown"}"
-        MainViewModel.ScanErrorKind.Unknown ->
-            "Connection Error" to getString(R.string.error_scan_exception, state.detail ?: "Unknown error")
+    private fun formatScanError(state: MainViewModel.ScanState.Error): Pair<String, String> {
+        val detail = state.detail ?: getString(R.string.error_detail_unknown)
+        return when (state.kind) {
+            MainViewModel.ScanErrorKind.NoTetheringInterface,
+            MainViewModel.ScanErrorKind.NoSubnet ->
+                getString(R.string.error_title_connection) to getString(R.string.error_tethering_check_settings)
+            MainViewModel.ScanErrorKind.DnsResolution ->
+                getString(R.string.error_title_connection) to getString(R.string.error_dns_resolution, detail)
+            MainViewModel.ScanErrorKind.NetworkIo ->
+                getString(R.string.error_title_connection) to getString(R.string.error_network_io, detail)
+            MainViewModel.ScanErrorKind.PermissionDenied ->
+                getString(R.string.error_title_permission) to getString(R.string.error_permission_denied, detail)
+            MainViewModel.ScanErrorKind.Unknown ->
+                getString(R.string.error_title_connection) to getString(R.string.error_scan_exception, detail)
+        }
     }
 
     private fun renderRtspStatus(status: RtspServerStatus) {

@@ -360,7 +360,7 @@ class FullscreenVideoActivity : AppCompatActivity() {
     private fun updateRecordingUI(recording: Boolean) {
         if (recording) {
             binding.recordingIndicator.visibility = View.VISIBLE
-            binding.recordButton.text = "Stop"
+            binding.recordButton.text = getString(R.string.record_stop)
             binding.recordButton.backgroundTintList = ColorStateList.valueOf(
                 ContextCompat.getColor(this, R.color.recording_button_active)
             )
@@ -369,7 +369,7 @@ class FullscreenVideoActivity : AppCompatActivity() {
             startRecordingDotAnimation()
         } else {
             binding.recordingIndicator.visibility = View.GONE
-            binding.recordButton.text = "Record"
+            binding.recordButton.text = getString(R.string.record_start)
             binding.recordButton.backgroundTintList = ColorStateList.valueOf(
                 ContextCompat.getColor(this, R.color.recording_button_inactive)
             )

@@ -133,7 +133,9 @@ class SettingsDrawerFragment : Fragment(R.layout.nav_drawer_settings) {
         val cameraPasswordInput = view.findViewById<TextInputEditText>(R.id.cameraPasswordInput)
         val streamPortInput = view.findViewById<TextInputEditText>(R.id.streamPortInput)
 
-        val accentFill = ColorStateList.valueOf(Color.parseColor("#2600E676"))
+        val accentFill = ColorStateList.valueOf(
+            resources.getColor(R.color.accent_faint, requireContext().theme)
+        )
         val clearFill = ColorStateList.valueOf(Color.TRANSPARENT)
         val accentColor = resources.getColor(R.color.accent, requireContext().theme)
         val tertiaryColor = resources.getColor(R.color.text_tertiary, requireContext().theme)

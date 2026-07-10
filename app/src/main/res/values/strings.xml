@@ -34,6 +34,8 @@
     <string name="stream_ip_not_detected">Not detected</string>
     <string name="launch_stream">STREAM</string>
     <string name="stream_status">Stream status</string>
+    <string name="record_start">Record</string>
+    <string name="record_stop">Stop</string>
 
     <!-- Error Messages -->
     <string name="error_scan_first">Please scan network first to detect IP address</string>
@@ -42,6 +44,12 @@
     <string name="error_tethering_check_settings">Check phone settings and ensure ethernet tethering is enabled.</string>
     <string name="error_no_devices">No devices found on network. Make sure camera is connected.</string>
     <string name="error_scan_exception">Scan failed: %s</string>
+    <string name="error_title_connection">Connection Error</string>
+    <string name="error_title_permission">Permission Error</string>
+    <string name="error_dns_resolution">DNS resolution failed: %1$s</string>
+    <string name="error_network_io">Network I/O error: %1$s</string>
+    <string name="error_permission_denied">Required permission denied: %1$s</string>
+    <string name="error_detail_unknown">unknown</string>
     <string name="error_no_target_ip">No target IP detected. Please scan network first.</string>
     <string name="error_udp_port_busy">UDP port %1$d is in use by the RTSP server. Stop the server before opening Live View.</string>
     <!-- Settings Drawer -->
