@@ -605,13 +605,22 @@ class FullscreenVideoActivity : AppCompatActivity() {
                         }
                     })
 
-                    // If surface already exists, attach immediately
+                    // If surface already exists, attach immediately. The
+                    // SurfaceHolder callback above won't fire retroactively
+                    // for an already-created surface, so the window size must
+                    // be set here too — without it VLC doesn't know the
+                    // surface dimensions and anchors the video top-left
+                    // instead of centering it.
                     if (binding.fullscreenPlayerView.holder.surface.isValid) {
                         val vout: IVLCVout = vlcVout
                         if (!vout.areViewsAttached()) {
                             Log.d(TAG, "Fullscreen surface already valid, attaching LibVLC output now")
                             vout.setVideoView(binding.fullscreenPlayerView)
                             vout.attachViews()
+                            vout.setWindowSize(
+                                binding.fullscreenPlayerView.width,
+                                binding.fullscreenPlayerView.height,
+                            )
                         }
                     }
 
