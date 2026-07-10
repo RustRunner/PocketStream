@@ -612,7 +612,7 @@ class FullscreenVideoActivity : AppCompatActivity() {
      * Initializes and starts the LibVLC player.
      */
     private fun initializePlayer() {
-        Log.d(TAG, "Initializing fullscreen LibVLC player for: $streamUrl")
+        Log.d(TAG, "Initializing fullscreen LibVLC player for: ${StreamSource.redactUrl(streamUrl ?: "")}")
 
         val protocol = StreamSource.protocolOf(streamUrl ?: "")
         val isRtspInput = protocol == StreamSource.Protocol.RTSP

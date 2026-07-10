@@ -64,5 +64,18 @@ sealed class StreamSource {
          */
         fun protocolOf(url: String): Protocol =
             if (url.startsWith("rtsp://")) Protocol.RTSP else Protocol.UDP
+
+        /**
+         * Redacts the userinfo (username:password@) portion of a URL string.
+         * For IPC boundaries where the URL arrives as a String and must be
+         * logged or displayed — never log a raw stream URL directly.
+         */
+        fun redactUrl(url: String): String {
+            val schemeEnd = url.indexOf("://")
+            if (schemeEnd < 0) return url
+            val at = url.indexOf('@', schemeEnd + 3)
+            if (at < 0) return url
+            return url.substring(0, schemeEnd + 3) + "•••@" + url.substring(at + 1)
+        }
     }
 }

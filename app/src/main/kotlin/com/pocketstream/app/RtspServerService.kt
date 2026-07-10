@@ -231,8 +231,8 @@ class RtspServerService : LifecycleService() {
         }
 
         try {
-            Log.d(TAG, "Starting RTSP server: input=$inputUrl -> RTSP port $rtspPort")
-            Log.d(TAG, "RTSP stream path: ${getStreamPath()} (token: ${if (streamToken.isNotBlank()) "enabled" else "disabled"})")
+            Log.d(TAG, "Starting RTSP server: input=${StreamSource.redactUrl(inputUrl)} -> RTSP port $rtspPort")
+            Log.d(TAG, "RTSP stream token: ${if (streamToken.isNotBlank()) "enabled" else "disabled"}")
 
             startForeground(NOTIFICATION_ID, createNotification())
             initializeVlcPipeline()

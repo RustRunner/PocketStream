@@ -440,7 +440,7 @@ class MainActivity : AppCompatActivity(), SettingsDrawerFragment.Callbacks {
         val rtspPort = preferencesManager.getRtspPort()
         val token = preferencesManager.getRtspToken()
 
-        Log.d(TAG, "Starting RtspServerService: input=$inputUrl, RTSP=$rtspPort, token=${if (token.isNotBlank()) "enabled" else "disabled"}")
+        Log.d(TAG, "Starting RtspServerService: input=${source.toDisplayUrl()}, RTSP=$rtspPort, token=${if (token.isNotBlank()) "enabled" else "disabled"}")
 
         val intent = Intent(this, RtspServerService::class.java).apply {
             action = RtspServerService.ACTION_START
@@ -501,7 +501,7 @@ class MainActivity : AppCompatActivity(), SettingsDrawerFragment.Callbacks {
             Toast.LENGTH_SHORT
         ).show()
 
-        Log.d(TAG, "RTSP URL copied to clipboard: $url")
+        Log.d(TAG, "RTSP URL copied to clipboard")
     }
 
     /**
