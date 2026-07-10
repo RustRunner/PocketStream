@@ -47,9 +47,10 @@ class MainActivity : AppCompatActivity(), SettingsDrawerFragment.Callbacks {
     private lateinit var drawerLayout: DrawerLayout
 
     private val viewModel: MainViewModel by viewModels {
+        val interfaceScanner = NetworkInterfaceScanner()
         MainViewModel.Factory(
-            TetheringManager(applicationContext),
-            NetworkInterfaceScanner(),
+            TetheringManager(interfaceScanner),
+            interfaceScanner,
             NetworkScanner(),
         )
     }

@@ -1,11 +1,7 @@
 package com.pocketstream.app.manager
 
-import android.content.Context
-import android.net.ConnectivityManager
 import android.util.Log
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.lang.reflect.Method
+import com.pocketstream.app.network.NetworkInterfaceScanner
 
 /**
  * Monitors Ethernet tethering status only.
@@ -14,11 +10,16 @@ import java.lang.reflect.Method
  * manually in Android Settings → Network & Internet → Hotspot & Tethering.
  *
  * USB, Bluetooth, and WiFi tethering are NOT supported - only Ethernet.
+ *
+ * Detection uses the public java.net.NetworkInterface API (an up, non-loopback
+ * eth* interface) — the same signal the scan flow itself relies on. The
+ * previous implementation reflected into the hidden
+ * ConnectivityManager.getTetheredIfaces(), a non-SDK member that platform
+ * updates can block at any time, silently disabling the whole Connect flow.
  */
-class TetheringManager(private val context: Context) {
-
-    private val connectivityManager: ConnectivityManager =
-        context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+class TetheringManager(
+    private val interfaceScanner: NetworkInterfaceScanner,
+) {
 
     companion object {
         private const val TAG = "TetheringManager"
@@ -26,37 +27,18 @@ class TetheringManager(private val context: Context) {
 
     /**
      * Checks if Ethernet tethering is currently active.
-     * Detects interfaces starting with "eth" (e.g., eth0).
+     * Detects up, non-loopback interfaces starting with "eth" (e.g., eth0).
      * @return true if Ethernet tethering is active, false otherwise
      */
-    suspend fun isEthernetTetheringActive(): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val tetheredIfaces = getTetheredIfaces()
-            val isActive = tetheredIfaces.any { it.startsWith("eth", ignoreCase = true) }
-            Log.d(TAG, "Ethernet tethering active: $isActive, interfaces: $tetheredIfaces")
+    suspend fun isEthernetTetheringActive(): Boolean {
+        return try {
+            val interfaces = interfaceScanner.getTetheringInterfaces()
+            val isActive = interfaces.isNotEmpty()
+            Log.d(TAG, "Ethernet tethering active: $isActive, interfaces: ${interfaces.map { it.name }}")
             isActive
         } catch (e: Exception) {
             Log.e(TAG, "Failed to check Ethernet tethering status: ${e.message}", e)
             false
-        }
-    }
-
-    /**
-     * Gets the list of currently tethered network interfaces.
-     * @return List of interface names
-     */
-    private fun getTetheredIfaces(): List<String> {
-        return try {
-            val method: Method = connectivityManager.javaClass.getDeclaredMethod("getTetheredIfaces")
-            val result = method.invoke(connectivityManager)
-            when (result) {
-                is Array<*> -> result.mapNotNull { it as? String }
-                is List<*> -> result.mapNotNull { it as? String }
-                else -> emptyList()
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to get tethered interfaces: ${e.message}", e)
-            emptyList()
         }
     }
 }
