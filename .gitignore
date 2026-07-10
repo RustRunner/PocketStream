@@ -124,3 +124,6 @@ temp/
 # Signing files
 signing.properties
 keystore.properties
+
+# Camera firmware / vendor installers - too large for git, kept on disk only
+Installation Files/
