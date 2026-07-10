@@ -19,6 +19,18 @@ data class RtspServerStatus(
      * binding the same UDP listener port while the server holds it.
      */
     val udpInputPort: Int? = null,
+    /**
+     * Display label of the network the stream URL belongs to, e.g.
+     * "Tailscale (VPN)", "ZeroTier One (VPN)", "Wi-Fi". Null when unknown
+     * or not streaming.
+     */
+    val networkLabel: String? = null,
+    /**
+     * True when the preferred network changed after the server bound its
+     * socket (VPN toggled, Wi-Fi dropped) — the advertised URL is stale
+     * until the server is restarted.
+     */
+    val addressStale: Boolean = false,
 )
 
 /**

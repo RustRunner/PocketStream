@@ -488,6 +488,20 @@
                             tools:text="rtsp://192.168.1.1:8554/stream" />
                     </LinearLayout>
 
+                    <!-- Network the URL belongs to / stale-address warning -->
+                    <TextView
+                        android:id="@+id/rtspNetworkValue"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:textAppearance="@style/TextAppearance.PocketStream.Body2"
+                        android:visibility="gone"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toBottomOf="@id/rtspUrlContainer"
+                        tools:text="Sharing via Tailscale (VPN)"
+                        tools:visibility="visible" />
+
                     <!-- Credentials Label -->
                     <TextView
                         android:id="@+id/rtspCredentialsLabel"
@@ -497,7 +511,8 @@
                         android:text="@string/rtsp_credentials_label"
                         android:textAppearance="@style/TextAppearance.PocketStream.Body1"
                         app:layout_constraintStart_toStartOf="parent"
-                        app:layout_constraintTop_toBottomOf="@id/rtspUrlLabel" />
+                        app:layout_constraintTop_toBottomOf="@id/rtspNetworkValue"
+                        app:layout_goneMarginTop="8dp" />
 
                     <!-- Credentials Value -->
                     <TextView

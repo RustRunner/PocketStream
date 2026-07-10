@@ -66,10 +66,11 @@ object VlcOptions {
         /**
          * Builds the `:sout` option to re-broadcast as RTSP on `host:port/path`.
          *
-         * [host] should be the selected local interface address (Tailscale IP
-         * when present) so the server is not exposed on every interface —
-         * including cellular. Pass "0.0.0.0" only as a last-resort fallback
-         * when no local address could be determined.
+         * [host] should be the address selected by
+         * [com.pocketstream.app.network.StreamAddressResolver] (the active
+         * VPN when one is up, otherwise Wi-Fi) so the server is not exposed
+         * on every interface — including cellular. Pass "0.0.0.0" only as a
+         * last-resort fallback when no local address could be determined.
          */
         fun soutRtsp(host: String, port: Int, path: String): String {
             val normalizedPath = if (path.startsWith("/")) path else "/$path"

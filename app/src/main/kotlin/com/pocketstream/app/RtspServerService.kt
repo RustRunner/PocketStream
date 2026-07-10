@@ -21,8 +21,7 @@ import java.util.concurrent.Executors
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
-import java.net.Inet4Address
-import java.net.NetworkInterface
+import com.pocketstream.app.network.StreamAddressResolver
 import com.pocketstream.app.server.RtspServerStatus
 import com.pocketstream.app.server.RtspServerStatusBus
 import com.pocketstream.app.stream.StreamSource
@@ -90,15 +89,23 @@ class RtspServerService : LifecycleService() {
     // Notification throttling
     private var notificationTickCount = 0
 
-    // Cached local IP address (refreshed every IP_REFRESH_INTERVAL ticks)
-    @Volatile private var cachedLocalIp: String? = null
+    // Cached resolved address (refreshed every IP_REFRESH_INTERVAL ticks)
+    @Volatile private var cachedAddress: StreamAddressResolver.StreamAddress? = null
     private var ipRefreshTickCount = 0
 
     // The address the sout is actually bound to (null when the pipeline had
     // to fall back to 0.0.0.0). Displayed URLs must use this, not the
-    // periodically refreshed cachedLocalIp, or clients get a URL that
+    // periodically refreshed cachedAddress, or clients get a URL that
     // doesn't match the listening socket.
     @Volatile private var boundHost: String? = null
+
+    // Display label of the network bound at pipeline start ("Wi-Fi",
+    // "Tailscale (VPN)", …) and whether the preferred network has since
+    // moved away from the bound address.
+    @Volatile private var boundNetworkLabel: String? = null
+    @Volatile private var addressStale = false
+
+    private lateinit var addressResolver: StreamAddressResolver
 
     /**
      * Gets the stream path, including token if configured.
@@ -114,6 +121,7 @@ class RtspServerService : LifecycleService() {
 
     override fun onCreate() {
         super.onCreate()
+        addressResolver = StreamAddressResolver(this)
         createNotificationChannel()
         Log.d(TAG, "RtspServerService created")
     }
@@ -187,7 +195,7 @@ class RtspServerService : LifecycleService() {
         // Never put the tokenized stream URL in the notification — it is
         // visible on the lock screen. Show only host:port; the full URL is
         // available in the app's RTSP card.
-        val localIp = boundHost ?: cachedLocalIp ?: "unknown"
+        val localIp = boundHost ?: cachedAddress?.ip ?: "unknown"
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.rtsp_notification_title))
@@ -237,14 +245,17 @@ class RtspServerService : LifecycleService() {
         }
 
         // Create media with sout for RTSP streaming.
-        // Bind to the selected local interface (Tailscale IP preferred) rather
-        // than 0.0.0.0, so the server is not reachable on every interface
-        // (including cellular). Falls back to all-interfaces only when no
-        // local address could be determined.
-        cachedLocalIp = getLocalIpAddress()
-        boundHost = cachedLocalIp
-        val bindHost = cachedLocalIp ?: run {
-            Log.w(TAG, "No local IP resolved; falling back to 0.0.0.0 bind")
+        // Bind and advertise the address chosen by StreamAddressResolver:
+        // the active VPN when one is up (any VPN app), otherwise Wi-Fi —
+        // never cellular or the camera tether. Falls back to all-interfaces
+        // only when no address could be determined.
+        val resolved = addressResolver.resolve()
+        cachedAddress = resolved
+        boundHost = resolved?.ip
+        boundNetworkLabel = displayLabel(resolved)
+        addressStale = false
+        val bindHost = resolved?.ip ?: run {
+            Log.w(TAG, "No VPN/Wi-Fi address resolved; falling back to 0.0.0.0 bind")
             "0.0.0.0"
         }
         val media = Media(libVLC, Uri.parse(inputUrl))
@@ -313,6 +324,8 @@ class RtspServerService : LifecycleService() {
         lifecycleScope.launch {
             withContext(vlcDispatcher) { releaseResources() }
             boundHost = null
+            boundNetworkLabel = null
+            addressStale = false
             // Publish final default state so the UI clears.
             RtspServerStatusBus.reset()
             Log.i(TAG, "RTSP server stopped")
@@ -346,6 +359,8 @@ class RtspServerService : LifecycleService() {
             isStreaming = false
             currentBandwidth = 0
             boundHost = null
+            boundNetworkLabel = null
+            addressStale = false
 
             // Publish final default state so the UI clears.
             RtspServerStatusBus.reset()
@@ -415,7 +430,7 @@ class RtspServerService : LifecycleService() {
         bandwidthSampleIndex = 0
         bandwidthSampleCount = 0
         notificationTickCount = 0
-        cachedLocalIp = getLocalIpAddress()
+        cachedAddress = addressResolver.resolve()
         ipRefreshTickCount = 0
 
         uptimeJob = lifecycleScope.launch {
@@ -426,7 +441,13 @@ class RtspServerService : LifecycleService() {
                     ipRefreshTickCount++
                     if (ipRefreshTickCount >= IP_REFRESH_INTERVAL) {
                         ipRefreshTickCount = 0
-                        cachedLocalIp = getLocalIpAddress()
+                        val resolved = addressResolver.resolve()
+                        cachedAddress = resolved
+                        // The sout socket keeps its start-time bind; if the
+                        // preferred network moved (VPN toggled, Wi-Fi
+                        // dropped), the advertised URL is stale until the
+                        // user restarts the server.
+                        addressStale = boundHost != null && resolved?.ip != boundHost
                     }
                     publishStatus()
                     notificationTickCount++
@@ -500,9 +521,13 @@ class RtspServerService : LifecycleService() {
             0L
         }
 
-        val localIp = boundHost ?: cachedLocalIp
-        val streamUrl = if (localIp != null && isStreaming) {
-            "rtsp://$localIp:$rtspPort${getStreamPath()}"
+        // When the pipeline bound 0.0.0.0 (no address at start), the server
+        // listens everywhere, so a network that appears later can be
+        // advertised immediately via cachedAddress.
+        val advertisedIp = boundHost ?: cachedAddress?.ip
+        val networkLabel = if (boundHost != null) boundNetworkLabel else displayLabel(cachedAddress)
+        val streamUrl = if (advertisedIp != null && isStreaming) {
+            "rtsp://$advertisedIp:$rtspPort${getStreamPath()}"
         } else {
             null
         }
@@ -521,55 +546,22 @@ class RtspServerService : LifecycleService() {
                 bandwidthBytesPerSec = currentBandwidth,
                 errorMessage = error,
                 udpInputPort = udpInputPort,
+                networkLabel = networkLabel,
+                addressStale = addressStale,
             )
         )
     }
 
-    /**
-     * Gets the local IP address, prioritizing Tailscale VPN addresses (100.x.x.x).
-     * This ensures the stream URL works over Tailscale VPN connections.
-     */
-    private fun getLocalIpAddress(): String? {
-        try {
-            val interfaces = NetworkInterface.getNetworkInterfaces()
-            var tailscaleIp: String? = null
-            var fallbackIp: String? = null
-
-            while (interfaces.hasMoreElements()) {
-                val networkInterface = interfaces.nextElement()
-                if (networkInterface.isLoopback || !networkInterface.isUp) continue
-
-                val interfaceName = networkInterface.name.lowercase()
-                val addresses = networkInterface.inetAddresses
-
-                while (addresses.hasMoreElements()) {
-                    val address = addresses.nextElement()
-                    if (address is Inet4Address && !address.isLoopbackAddress) {
-                        val ip = address.hostAddress ?: continue
-
-                        // Prioritize Tailscale IPs (100.x.x.x CGNAT range) or tailscale interface
-                        if (ip.startsWith("100.") || interfaceName.contains("tailscale")) {
-                            tailscaleIp = ip
-                            Log.d(TAG, "Found Tailscale IP: $ip on interface $interfaceName")
-                        } else if (fallbackIp == null) {
-                            // Keep first non-Tailscale IP as fallback
-                            fallbackIp = ip
-                            Log.d(TAG, "Found fallback IP: $ip on interface $interfaceName")
-                        }
-                    }
-                }
-            }
-
-            // Return Tailscale IP if available, otherwise fallback
-            val selectedIp = tailscaleIp ?: fallbackIp
-            Log.d(TAG, "Selected IP address: $selectedIp (Tailscale: ${tailscaleIp != null})")
-            return selectedIp
-
-        } catch (e: Exception) {
-            Log.e(TAG, "Error getting local IP address", e)
+    /** Human-readable label for the resolved network, or null when none. */
+    private fun displayLabel(address: StreamAddressResolver.StreamAddress?): String? =
+        when (address?.transport) {
+            null -> null
+            StreamAddressResolver.Transport.VPN ->
+                address.vpnAppName?.let { getString(R.string.network_label_vpn_named, it) }
+                    ?: getString(R.string.network_label_vpn)
+            StreamAddressResolver.Transport.WIFI -> getString(R.string.network_label_wifi)
+            StreamAddressResolver.Transport.ETHERNET -> getString(R.string.network_label_ethernet)
         }
-        return null
-    }
 
     override fun onDestroy() {
         stopRtspServer()

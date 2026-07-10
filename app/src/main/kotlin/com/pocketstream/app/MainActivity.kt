@@ -241,6 +241,19 @@ class MainActivity : AppCompatActivity(), SettingsDrawerFragment.Callbacks {
             binding.rtspCredentialsValue.text = getString(R.string.rtsp_auth_active)
             binding.rtspUptimeValue.text = TimeUtils.formatUptime(status.uptimeSeconds)
             binding.rtspBandwidthValue.text = formatBandwidth(status.bandwidthBytesPerSec)
+            when {
+                status.addressStale -> {
+                    binding.rtspNetworkValue.text = getString(R.string.rtsp_network_changed)
+                    binding.rtspNetworkValue.setTextColor(ContextCompat.getColor(this, R.color.warning))
+                    binding.rtspNetworkValue.visibility = View.VISIBLE
+                }
+                status.networkLabel != null -> {
+                    binding.rtspNetworkValue.text = getString(R.string.rtsp_via_network, status.networkLabel)
+                    binding.rtspNetworkValue.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+                    binding.rtspNetworkValue.visibility = View.VISIBLE
+                }
+                else -> binding.rtspNetworkValue.visibility = View.GONE
+            }
         } else {
             binding.launchRtspButton.text = getString(R.string.launch_rtsp)
             binding.rtspUrlValue.text = if (preferencesManager.isRtspEnabled()) {
@@ -252,6 +265,7 @@ class MainActivity : AppCompatActivity(), SettingsDrawerFragment.Callbacks {
             binding.rtspCredentialsValue.text = getString(R.string.rtsp_auth_configured)
             binding.rtspUptimeValue.text = getString(R.string.rtsp_uptime_default)
             binding.rtspBandwidthValue.text = getString(R.string.rtsp_bandwidth_default)
+            binding.rtspNetworkValue.visibility = View.GONE
         }
         if (status.errorMessage != null) {
             Toast.makeText(this, getString(R.string.rtsp_error, status.errorMessage), Toast.LENGTH_LONG).show()

@@ -15,7 +15,7 @@ PocketStream is a professional-grade Android video utility for direct IP camera 
 - **Screenshots & Recording** — Capture stills or record video directly from the live stream.
 - **Camera Config** — Launch the camera's web interface for settings from within the app.
 - **RTSP Re-streaming** — Re-broadcast the camera feed as a token-protected RTSP stream, accessible to other devices over WiFi or cellular.
-- **Tailscale VPN Support** — With Tailscale installed, the app automatically detects the VPN IP and tunnels the RTSP stream through it, providing an additional layer of security.
+- **VPN Support (Tailscale, ZeroTier, WireGuard, …)** — When any VPN is active on the phone, the app automatically shares the stream on the VPN address (and shows which network it picked), providing an additional layer of security. With no VPN, it falls back to the Wi-Fi address for LAN viewing.
 - **Bandwidth & Uptime Monitoring** — Real-time tracking of server uptime and outbound bandwidth (kbps/Mbps), providing instant feedback on stream health and network performance.
   
 ## Prerequisites
@@ -24,7 +24,7 @@ PocketStream is a professional-grade Android video utility for direct IP camera 
 - **USB-to-Ethernet Adapter:** Required for the physical connection.
 - **IP Camera Setup:** Ensure the camera is set to **DHCP** (so the phone can assign it an IP).
 - **VLC Media Player:** Recommended for remote viewing on other devices.
-- [Tailscale](https://tailscale.com/) (optional, for remote RTSP access over VPN)
+- A VPN such as [Tailscale](https://tailscale.com/) or [ZeroTier](https://www.zerotier.com/) (optional, for remote RTSP access over VPN)
 
 ## Build
 
@@ -81,12 +81,13 @@ PocketStream can act as a secure gateway to share your local camera with the wor
 1. **Enable Server:** In Settings, toggle **RTSP Server** to ON.
 2. **Security:** A unique **Stream Token** is generated automatically. Use the "Regenerate" button to cycle this token at any time.
 
-   > **What the token does (and doesn't do):** the token keeps the stream path secret, but RTSP itself is cleartext and unauthenticated — anyone who can observe traffic on the network can recover the URL. The server binds only to the selected interface (the Tailscale IP when present, otherwise the primary local interface). For viewing across untrusted networks, share the stream over Tailscale so the transport is encrypted end-to-end.
-3. **Tailscale VPN:**
-    - Install and sign into **Tailscale** on your phone.
-    - PocketStream will detect your VPN IP automatically.
-    - Share the **RTSP URL** (found in the RTSP Server card) with anyone on your Tailscale network.
-    - They can paste that URL into VLC to watch the live stream remotely.
+   > **What the token does (and doesn't do):** the token keeps the stream path secret, but RTSP itself is cleartext and unauthenticated — anyone who can observe traffic on the network can recover the URL. The server advertises and binds the selected address (the active VPN when one is up, otherwise Wi-Fi — never cellular). For viewing across untrusted networks, share the stream over a VPN so the transport is encrypted end-to-end.
+3. **VPN (Tailscale, ZeroTier, WireGuard, …):**
+    - Install and sign into your VPN app on the phone; connect the same VPN on the viewing device.
+    - PocketStream detects the active VPN automatically and shows it under the URL (e.g. "Sharing via Tailscale (VPN)"). Keep only one VPN active at a time — Android enforces this anyway.
+    - Share the **RTSP URL** (found in the RTSP Server card, or via the QR button) with anyone on your VPN network.
+    - They can paste that URL into VLC — or scan the QR code — to watch the live stream remotely.
+    - If you toggle the VPN while the server is running, the card shows a "Network changed" warning: restart the server to get a URL on the new network.
 
 ---
 
