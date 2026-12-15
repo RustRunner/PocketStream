@@ -40,6 +40,25 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Standalone APKs for direct downloads. Keep a universal fallback for unknown devices.
+    if (providers.gradleProperty("splitByAbi").orNull.toBoolean()) {
+        splits {
+            abi {
+                isEnable = true
+                reset()
+                include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+                isUniversalApk = true
+            }
+        }
+    }
+
+    // Smaller downloads, at the cost of extracting native libraries during installation.
+    if (providers.gradleProperty("compressNativeLibs").orNull.toBoolean()) {
+        packaging {
+            jniLibs.useLegacyPackaging = true
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true

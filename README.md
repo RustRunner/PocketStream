@@ -51,6 +51,20 @@ Then run:
 ```bash
 ./gradlew assembleRelease
 ```
+
+### Smaller APKs for direct download
+
+The default build still produces one universal APK. To build smaller downloads for each processor type and a compressed universal APK, run
+
+```bash
+./gradlew assembleRelease -PsplitByAbi=true -PcompressNativeLibs=true
+```
+
+Choose **one** APK from `app/build/outputs/apk/release/`. Match its CPU architecture (ABI) to the output of `adb shell getprop ro.product.cpu.abi`, or use `app-universal-release.apk` if unsure. Each APK includes the full set of LibVLC codecs for the processors it supports. Use `assembleDebug` with the same flags for test builds.
+
+- For the smallest installed footprint, use `-PsplitByAbi=true` alone. Android loads the native libraries directly from the matching APK.
+- For a smaller single download that supports all four architectures, use `-PcompressNativeLibs=true` alone. Android extracts the device's libraries during installation, so allow extra storage for the extracted files.
+
 ## General Setup (Common to all modes)
 1. Connect the phone to the video source with the USB data cable or Ethernet adapter.
 2. In Android **Settings > Network & Internet > Hotspot & tethering**, turn on **USB tethering** for a direct USB cable or **Ethernet tethering** for the adapter.
