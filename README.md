@@ -10,7 +10,7 @@ PocketStream is a professional-grade Android video utility for direct IP camera 
 
 ## Features
 
-- **Direct Ethernet Discovery** — Automates subnet discovery and point-to-point IP detection for Ethernet-tethered cameras, bypassing the need for a local router.
+- **USB and Ethernet tethering** — Finds the camera on a direct network connection to your phone without a router.
 - **Live View** — Real-time video streaming powered by LibVLC with fullscreen landscape mode.
 - **Screenshots & Recording** — Capture stills or record video directly from the live stream.
 - **Camera Config** — Launch the camera's web interface for settings from within the app.
@@ -21,7 +21,8 @@ PocketStream is a professional-grade Android video utility for direct IP camera 
 ## Prerequisites
 
 - Android 8.0+ (API 26)
-- **USB-to-Ethernet Adapter:** Required for the physical connection.
+- For USB tethering, use a USB data cable and a video source that can act as a USB host and use the phone as a network adapter. A USB webcam alone does not provide an IP stream.
+- For Ethernet tethering, use a USB-to-Ethernet adapter and an Ethernet cable.
 - **IP Camera Setup:** Ensure the camera is set to **DHCP** (so the phone can assign it an IP).
 - **VLC Media Player:** Recommended for remote viewing on other devices.
 - A VPN such as [Tailscale](https://tailscale.com/) or [ZeroTier](https://www.zerotier.com/) (optional, for remote RTSP access over VPN)
@@ -51,10 +52,12 @@ Then run:
 ./gradlew assembleRelease
 ```
 ## General Setup (Common to all modes)
-1. **Connect:** Use the USB-Ethernet adapter to connect your phone to the camera.
-2. **Enable Tethering:** In Android Settings, go to **Network & Internet > Hotspot & Tethering** and toggle **Ethernet Tethering** ON.
-3. **Discover:** Open PocketStream and tap **Connect**. The app will find the camera's IP on the tethered network.
-4. **Configure:** (Optional) Tap **Browser** to access the camera’s internal web interface.
+1. Connect the phone to the video source with the USB data cable or Ethernet adapter.
+2. In Android **Settings > Network & Internet > Hotspot & tethering**, turn on **USB tethering** for a direct USB cable or **Ethernet tethering** for the adapter.
+3. Open PocketStream and check the **Tethering** card. If needed, tap **Refresh** after the phone assigns an IPv4 address. If both links are ready, PocketStream uses Ethernet first.
+4. Tap **Connect** to find the camera. Tap **Browser** to open its web interface if needed.
+
+After switching cables or tethering modes, refresh and tap **Connect** again. For UDP input, check the new **Phone IP** before sending video.
    
 ---
 
@@ -69,7 +72,7 @@ Then run:
 
 *Best for specialized hardware or cameras that "Push" video.*
 
-1. **Get Phone IP:** Note the **Local IP** displayed in the "Video Stream" section of the app.
+1. Note the **Phone IP** displayed in the **Video Stream** section of the app.
 2. **Configure Camera:** In the camera’s web interface, set the **UDP Destination IP** to your phone’s IP and port `8600`.
 3. **Start Stream:** Tap **Launch Stream** to listen for incoming video.
 

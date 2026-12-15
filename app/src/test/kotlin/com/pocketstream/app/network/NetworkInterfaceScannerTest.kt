@@ -10,6 +10,51 @@ import org.junit.Test
  */
 class NetworkInterfaceScannerTest {
 
+    private val ethernet = NetworkInterfaceScanner.InterfaceInfo(
+        name = "eth0",
+        displayName = "Ethernet",
+        ipAddress = "192.168.42.129",
+        isUp = true,
+        isLoopback = false,
+        supportsMulticast = true,
+    )
+    private val usb = ethernet.copy(name = "rndis0", displayName = "USB", ipAddress = "192.168.87.1")
+
+    @Test
+    fun `USB tether names are recognized alongside unrelated interfaces`() {
+        for (name in listOf("rndis0", "usb0", "ncm1", "RNDIS12")) {
+            val tether = usb.copy(name = name)
+            val interfaces = listOf(ethernet.copy(name = "wlan0"), tether)
+            assertEquals(name, tether, NetworkInterfaceScanner.selectPrimary(interfaces))
+        }
+    }
+
+    @Test
+    fun `Ethernet remains preferred when both links are ready`() {
+        assertEquals(ethernet, NetworkInterfaceScanner.selectPrimary(listOf(usb, ethernet)))
+    }
+
+    @Test
+    fun `USB is usable while Ethernet is waiting for an address`() {
+        assertEquals(usb, NetworkInterfaceScanner.selectPrimary(listOf(ethernet.copy(ipAddress = null), usb)))
+    }
+
+    @Test
+    fun `inactive and unrelated interfaces cannot enable Connect`() {
+        val interfaces = listOf(
+            ethernet.copy(isUp = false),
+            usb.copy(isUp = false),
+            usb.copy(isLoopback = true),
+            usb.copy(ipAddress = null),
+            usb.copy(name = "usbmon0"),
+            usb.copy(name = "wlan0"),
+            usb.copy(name = "bt-pan"),
+            usb.copy(name = "rmnet_data0"),
+            usb.copy(name = "tun0"),
+        )
+        assertNull(NetworkInterfaceScanner.selectPrimary(interfaces))
+    }
+
     // ========== subnetOf ==========
 
     @Test
@@ -37,28 +82,13 @@ class NetworkInterfaceScannerTest {
     @Test
     fun `getInterfaceSubnet uses the interface address`() {
         val scanner = NetworkInterfaceScanner()
-        val iface = NetworkInterfaceScanner.InterfaceInfo(
-            name = "eth0",
-            displayName = "Ethernet",
-            ipAddress = "192.168.42.129",
-            isUp = true,
-            isLoopback = false,
-            supportsMulticast = true,
-        )
-        assertEquals("192.168.42", scanner.getInterfaceSubnet(iface))
+        assertEquals("192.168.42", scanner.getInterfaceSubnet(ethernet))
+        assertEquals("192.168.87", scanner.getInterfaceSubnet(usb))
     }
 
     @Test
     fun `getInterfaceSubnet returns null when interface has no address`() {
         val scanner = NetworkInterfaceScanner()
-        val iface = NetworkInterfaceScanner.InterfaceInfo(
-            name = "eth0",
-            displayName = "Ethernet",
-            ipAddress = null,
-            isUp = true,
-            isLoopback = false,
-            supportsMulticast = true,
-        )
-        assertNull(scanner.getInterfaceSubnet(iface))
+        assertNull(scanner.getInterfaceSubnet(ethernet.copy(ipAddress = null)))
     }
 }

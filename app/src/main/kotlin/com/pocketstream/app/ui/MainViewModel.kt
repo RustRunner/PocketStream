@@ -6,12 +6,17 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.pocketstream.app.manager.TetheringManager
 import com.pocketstream.app.network.NetworkInterfaceScanner
+import com.pocketstream.app.network.NetworkInterfaceScanner.InterfaceInfo
 import com.pocketstream.app.network.NetworkScanner
 import com.pocketstream.app.server.RtspServerStatus
 import com.pocketstream.app.server.RtspServerStatusBus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.net.UnknownHostException
@@ -48,8 +53,10 @@ class MainViewModel(
         data class Error(val kind: ScanErrorKind, val detail: String? = null) : ScanState()
     }
 
-    private val _tetheringActive = MutableStateFlow(false)
-    val tetheringActive: StateFlow<Boolean> = _tetheringActive.asStateFlow()
+    private val _tetheringInterface = MutableStateFlow<InterfaceInfo?>(null)
+    val tetheringInterface: StateFlow<InterfaceInfo?> = _tetheringInterface.asStateFlow()
+    private var refreshJob: Job? = null
+    private var scanJob: Job? = null
 
     private val _scanState = MutableStateFlow<ScanState>(ScanState.Idle)
     val scanState: StateFlow<ScanState> = _scanState.asStateFlow()
@@ -57,7 +64,7 @@ class MainViewModel(
     /** Mirror of [RtspServerStatusBus.state] so observers have a single source. */
     val rtspServerStatus: StateFlow<RtspServerStatus> = RtspServerStatusBus.state
 
-    /** Last detected camera IP, or null when scan hasn't succeeded since the last tethering loss. */
+    /** Camera IP from the most recent successful scan on the current tether. */
     val detectedIp: String?
         get() = (scanState.value as? ScanState.Success)?.detectedIp
 
@@ -66,11 +73,14 @@ class MainViewModel(
         get() = (scanState.value as? ScanState.Success)?.phoneIp
 
     fun refreshTetheringState() {
-        viewModelScope.launch {
-            val active = tetheringManager.isEthernetTetheringActive()
-            _tetheringActive.value = active
-            if (!active && _scanState.value !is ScanState.Idle) {
-                // Tethering loss invalidates any prior scan results.
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            val current = tetheringManager.getActiveInterface()
+            val previous = _tetheringInterface.value
+            _tetheringInterface.value = current
+            // A cable swap can change the camera network without an intervening disconnect.
+            if (current == null || current.name != previous?.name || current.ipAddress != previous.ipAddress) {
+                scanJob?.cancel()
                 _scanState.value = ScanState.Idle
             }
         }
@@ -81,13 +91,14 @@ class MainViewModel(
             Log.w(TAG, "Connection already in progress, ignoring request")
             return
         }
-        viewModelScope.launch {
+        refreshJob?.cancel()
+        scanJob = viewModelScope.launch {
             _scanState.value = ScanState.InProgress(0)
             try {
                 val iface = networkInterfaceScanner.getPrimaryTetheringInterface()
+                _tetheringInterface.value = iface
                 if (iface == null) {
                     Log.e(TAG, "No tethering interface found")
-                    _tetheringActive.value = false
                     _scanState.value = ScanState.Error(ScanErrorKind.NoTetheringInterface)
                     return@launch
                 }
@@ -98,7 +109,7 @@ class MainViewModel(
                 val subnet = networkInterfaceScanner.getInterfaceSubnet(iface)
                 if (subnet == null) {
                     Log.e(TAG, "Unable to determine subnet for interface ${iface.name}")
-                    _tetheringActive.value = false
+                    _tetheringInterface.value = null
                     _scanState.value = ScanState.Error(ScanErrorKind.NoSubnet)
                     return@launch
                 }
@@ -110,7 +121,9 @@ class MainViewModel(
                     endIp = 254,
                 ) { current, total ->
                     val percent = if (total > 0) (current * 100) / total else 0
-                    _scanState.value = ScanState.InProgress(percent)
+                    _scanState.update { state ->
+                        if (isActive && state is ScanState.InProgress) ScanState.InProgress(percent) else state
+                    }
                 }
                 Log.i(TAG, "Found ${activeIps.size} active IPs: $activeIps")
 
@@ -129,6 +142,8 @@ class MainViewModel(
                 }
 
                 _scanState.value = ScanState.Success(detectedIp = others.first(), phoneIp = phoneIp)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: UnknownHostException) {
                 Log.e(TAG, "DNS resolution error during connection", e)
                 _scanState.value = ScanState.Error(ScanErrorKind.DnsResolution, e.message)

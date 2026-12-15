@@ -2,11 +2,11 @@
     <string name="app_name">PocketStream</string>
 
     <!-- Tethering Section -->
-    <string name="tethering_title">ETHERNET TETHERING</string>
-    <string name="tethering_description">Enable in phone -> Hotspot &amp; Tethering. Refresh.</string>
-    <string name="tethering_connected">Tethering Active</string>
-    <string name="tethering_disconnected">Tethering Not Detected - Please check settings</string>
-    <string name="tethering_error">Tethering unavailable (requires root access)</string>
+    <string name="tethering_title">TETHERING</string>
+    <string name="tethering_description">Enable USB or Ethernet tethering in Settings, then refresh.</string>
+    <string name="tethering_usb_connected">USB tethering active</string>
+    <string name="tethering_ethernet_connected">Ethernet tethering active</string>
+    <string name="tethering_disconnected">No tethering detected</string>
     <string name="refresh_app">Refresh app</string>
 
     <!-- Connection Section (Combined Tethering + Network Discovery) -->
@@ -41,7 +41,7 @@
     <string name="error_scan_first">Please scan network first to detect IP address</string>
     <string name="error_no_interface">No tethering interface found. Please enable tethering first.</string>
     <string name="error_no_subnet">Unable to determine network subnet.</string>
-    <string name="error_tethering_check_settings">Check phone settings and ensure ethernet tethering is enabled.</string>
+    <string name="error_tethering_check_settings">Check the cable and enable USB or Ethernet tethering in your phone settings, then refresh.</string>
     <string name="error_no_devices">No devices found on network. Make sure camera is connected.</string>
     <string name="error_scan_exception">Scan failed: %s</string>
     <string name="error_title_connection">Connection Error</string>

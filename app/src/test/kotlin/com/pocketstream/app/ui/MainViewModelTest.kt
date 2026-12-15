@@ -15,7 +15,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -28,8 +28,8 @@ import java.io.IOException
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModelTest {
 
-    private val tetheringManager = mockk<TetheringManager>()
     private val interfaceScanner = mockk<NetworkInterfaceScanner>()
+    private val tetheringManager = TetheringManager(interfaceScanner)
     private val networkScanner = mockk<NetworkScanner>()
 
     private val eth0 = NetworkInterfaceScanner.InterfaceInfo(
@@ -40,6 +40,7 @@ class MainViewModelTest {
         isLoopback = false,
         supportsMulticast = true,
     )
+    private val usb = eth0.copy(name = "rndis0", displayName = "USB", ipAddress = "192.168.87.1")
 
     @Before
     fun setUp() {
@@ -100,7 +101,7 @@ class MainViewModelTest {
             MainViewModel.ScanState.Error(MainViewModel.ScanErrorKind.NoTetheringInterface),
             vm.scanState.value,
         )
-        assertFalse(vm.tetheringActive.value)
+        assertNull(vm.tetheringInterface.value)
     }
 
     @Test
@@ -184,13 +185,63 @@ class MainViewModelTest {
     // ========== Tethering refresh ==========
 
     @Test
-    fun `refreshTetheringState reflects the manager's answer`() {
-        coEvery { tetheringManager.isEthernetTetheringActive() } returns true
-
+    fun `USB refresh and Connect use the same tether for camera and phone addresses`() {
+        coEvery { interfaceScanner.getPrimaryTetheringInterface() } returns usb
+        every { interfaceScanner.getInterfaceSubnet(usb) } returns "192.168.87"
+        coEvery { networkScanner.scanSubnet("192.168.87", 1, 254, any()) } returns
+            listOf("192.168.87.1", "192.168.87.12")
         val vm = viewModel()
         vm.refreshTetheringState()
+        assertEquals(usb, vm.tetheringInterface.value)
 
-        assertTrue(vm.tetheringActive.value)
+        vm.connectToDevice()
+        vm.refreshTetheringState()
+        assertEquals("192.168.87.1", vm.phoneIp)
+        assertEquals("192.168.87.12", vm.detectedIp)
+    }
+
+    @Test
+    fun `switching from USB to Ethernet clears camera addresses even on the same subnet`() {
+        coEvery { interfaceScanner.getPrimaryTetheringInterface() } returns usb
+        every { interfaceScanner.getInterfaceSubnet(usb) } returns "192.168.87"
+        coEvery { networkScanner.scanSubnet(any(), any(), any(), any()) } returns listOf("192.168.87.12")
+        val vm = viewModel()
+        vm.connectToDevice()
+        assertEquals("192.168.87.12", vm.detectedIp)
+        // The same local IP may be reassigned to a different tether.
+        val ethernet = eth0.copy(ipAddress = usb.ipAddress)
+        coEvery { interfaceScanner.getPrimaryTetheringInterface() } returns ethernet
+        vm.refreshTetheringState()
+        assertEquals(ethernet, vm.tetheringInterface.value)
+        assertEquals(MainViewModel.ScanState.Idle, vm.scanState.value)
+        assertNull(vm.detectedIp)
+        assertNull(vm.phoneIp)
+    }
+
+    @Test
+    fun `a tether change cancels discovery on the previous link`() {
+        coEvery { interfaceScanner.getPrimaryTetheringInterface() } returns eth0
+        every { interfaceScanner.getInterfaceSubnet(eth0) } returns "192.168.42"
+        var cancelled = false
+        lateinit var onProgress: (Int, Int) -> Unit
+        coEvery { networkScanner.scanSubnet(any(), any(), any(), any()) } coAnswers {
+            onProgress = arg(3)
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled = true
+            }
+        }
+        val vm = viewModel()
+        vm.connectToDevice()
+
+        coEvery { interfaceScanner.getPrimaryTetheringInterface() } returns usb
+        vm.refreshTetheringState()
+
+        assertTrue(cancelled)
+        onProgress(1, 2)
+        assertEquals(MainViewModel.ScanState.Idle, vm.scanState.value)
+        assertEquals(usb, vm.tetheringInterface.value)
     }
 
     @Test
@@ -204,10 +255,10 @@ class MainViewModelTest {
         vm.connectToDevice()
         assertTrue(vm.scanState.value is MainViewModel.ScanState.Success)
 
-        coEvery { tetheringManager.isEthernetTetheringActive() } returns false
+        coEvery { interfaceScanner.getPrimaryTetheringInterface() } returns null
         vm.refreshTetheringState()
 
         assertEquals(MainViewModel.ScanState.Idle, vm.scanState.value)
-        assertFalse(vm.tetheringActive.value)
+        assertNull(vm.tetheringInterface.value)
     }
 }

@@ -2,43 +2,27 @@ package com.pocketstream.app.manager
 
 import android.util.Log
 import com.pocketstream.app.network.NetworkInterfaceScanner
+import kotlinx.coroutines.CancellationException
 
 /**
- * Monitors Ethernet tethering status only.
- *
- * Note: This class only checks tethering status. Users must enable tethering
- * manually in Android Settings → Network & Internet → Hotspot & Tethering.
- *
- * USB, Bluetooth, and WiFi tethering are NOT supported - only Ethernet.
- *
- * Detection uses the public java.net.NetworkInterface API (an up, non-loopback
- * eth* interface) — the same signal the scan flow itself relies on. The
- * previous implementation reflected into the hidden
- * ConnectivityManager.getTetheredIfaces(), a non-SDK member that platform
- * updates can block at any time, silently disabling the whole Connect flow.
+ * Reports the Ethernet or USB interface available for camera discovery.
+ * Tethering is enabled manually in Android settings.
  */
 class TetheringManager(
     private val interfaceScanner: NetworkInterfaceScanner,
 ) {
-
-    companion object {
-        private const val TAG = "TetheringManager"
-    }
-
     /**
-     * Checks if Ethernet tethering is currently active.
-     * Detects up, non-loopback interfaces starting with "eth" (e.g., eth0).
-     * @return true if Ethernet tethering is active, false otherwise
+     * Status refresh is best effort. Connect uses the scanner directly so it
+     * can report specific errors if interface enumeration fails.
      */
-    suspend fun isEthernetTetheringActive(): Boolean {
+    suspend fun getActiveInterface(): NetworkInterfaceScanner.InterfaceInfo? {
         return try {
-            val interfaces = interfaceScanner.getTetheringInterfaces()
-            val isActive = interfaces.isNotEmpty()
-            Log.d(TAG, "Ethernet tethering active: $isActive, interfaces: ${interfaces.map { it.name }}")
-            isActive
+            interfaceScanner.getPrimaryTetheringInterface()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to check Ethernet tethering status: ${e.message}", e)
-            false
+            Log.e("TetheringManager", "Failed to check tethering status", e)
+            null
         }
     }
 }

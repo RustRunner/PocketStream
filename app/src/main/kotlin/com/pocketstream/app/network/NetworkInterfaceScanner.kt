@@ -19,10 +19,14 @@ class NetworkInterfaceScanner {
     companion object {
         private const val TAG = "NetworkInterfaceScanner"
 
-        // Ethernet tethering interface pattern only (USB tethering not supported)
-        private val TETHERING_INTERFACE_PATTERNS = listOf(
-            "eth"    // Ethernet only
-        )
+        private val USB_INTERFACE = Regex("(?:usb|rndis|ncm)[0-9]+", RegexOption.IGNORE_CASE)
+
+        /** Keep Ethernet first, but never let an unconfigured adapter hide a USB tether. */
+        internal fun selectPrimary(interfaces: List<InterfaceInfo>): InterfaceInfo? {
+            val ready = interfaces.filter { it.isUp && !it.isLoopback && it.ipAddress != null }
+            return ready.firstOrNull { it.name.startsWith("eth", ignoreCase = true) }
+                ?: ready.firstOrNull { it.isUsbTether }
+        }
 
         /**
          * Extracts the /24 subnet prefix (first three octets) from an IPv4
@@ -48,7 +52,9 @@ class NetworkInterfaceScanner {
         val isUp: Boolean,
         val isLoopback: Boolean,
         val supportsMulticast: Boolean
-    )
+    ) {
+        val isUsbTether: Boolean get() = USB_INTERFACE.matches(name)
+    }
 
     /**
      * Gets all active network interfaces on the device.
@@ -72,48 +78,8 @@ class NetworkInterfaceScanner {
         interfaceList
     }
 
-    /**
-     * Gets only active Ethernet tethering interfaces (e.g., eth0).
-     * @return List of active tethering interfaces
-     */
-    suspend fun getTetheringInterfaces(): List<InterfaceInfo> = withContext(Dispatchers.IO) {
-        val allInterfaces = getAllInterfaces()
-        val tetheringInterfaces = allInterfaces.filter { iface ->
-            // Check if interface name matches tethering patterns
-            val matchesPattern = TETHERING_INTERFACE_PATTERNS.any { pattern ->
-                iface.name.startsWith(pattern, ignoreCase = true)
-            }
-
-            // Interface must be up and not loopback
-            matchesPattern && iface.isUp && !iface.isLoopback
-        }
-
-        Log.d(TAG, "Found ${tetheringInterfaces.size} active tethering interfaces")
-        tetheringInterfaces.forEach { iface ->
-            Log.d(TAG, "Tethering interface: ${iface.name} - ${iface.ipAddress}")
-        }
-
-        tetheringInterfaces
-    }
-
-    /**
-     * Gets the primary active Ethernet tethering interface (eth0).
-     * @return InterfaceInfo of the primary tethering interface, or null if none found
-     */
-    suspend fun getPrimaryTetheringInterface(): InterfaceInfo? = withContext(Dispatchers.IO) {
-        val tetheringInterfaces = getTetheringInterfaces()
-
-        // Only look for Ethernet interfaces
-        val primary = tetheringInterfaces.firstOrNull { it.name.startsWith("eth", ignoreCase = true) }
-
-        if (primary != null) {
-            Log.d(TAG, "Primary tethering interface: ${primary.name} - ${primary.ipAddress}")
-        } else {
-            Log.w(TAG, "No active Ethernet tethering interface found")
-        }
-
-        primary
-    }
+    /** Shared by the connection status and camera discovery. */
+    suspend fun getPrimaryTetheringInterface(): InterfaceInfo? = selectPrimary(getAllInterfaces())
 
     /**
      * Gets the IP address subnet for the given interface.

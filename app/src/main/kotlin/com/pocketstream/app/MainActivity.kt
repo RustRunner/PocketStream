@@ -39,6 +39,8 @@ import com.pocketstream.app.stream.StreamSource
 import com.pocketstream.app.ui.MainViewModel
 import com.pocketstream.app.ui.settings.SettingsDrawerFragment
 import com.pocketstream.app.util.TimeUtils
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity(), SettingsDrawerFragment.Callbacks {
@@ -105,16 +107,18 @@ class MainActivity : AppCompatActivity(), SettingsDrawerFragment.Callbacks {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
-
-        // Check initial tethering state
-        viewModel.refreshTetheringState()
     }
 
     private fun observeViewModelState() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch { viewModel.tetheringActive.collect(::renderTethering) }
+                launch { viewModel.tetheringInterface.collect(::renderTethering) }
                 launch { viewModel.scanState.collect(::renderScan) }
+                launch {
+                    viewModel.scanState.map { it as? MainViewModel.ScanState.Success }
+                        .distinctUntilChanged()
+                        .collect(::renderCamera)
+                }
                 launch { viewModel.rtspServerStatus.collect(::renderRtspStatus) }
             }
         }
@@ -151,62 +155,57 @@ class MainActivity : AppCompatActivity(), SettingsDrawerFragment.Callbacks {
 
     // ========== Renderers (collected from MainViewModel) ==========
 
-    private fun renderTethering(active: Boolean) {
-        if (active) {
-            binding.tetheringStatus.text = getString(R.string.tethering_connected)
-            binding.tetheringStatusIcon.visibility = View.VISIBLE
-        } else {
-            binding.tetheringStatus.text = getString(R.string.tethering_disconnected)
-            binding.tetheringStatusIcon.visibility = View.GONE
+    private fun renderTethering(iface: NetworkInterfaceScanner.InterfaceInfo?) {
+        val status = when {
+            iface == null -> R.string.tethering_disconnected
+            iface.isUsbTether -> R.string.tethering_usb_connected
+            else -> R.string.tethering_ethernet_connected
         }
-        // The scan-button enable state is owned by renderScan, which reads
-        // tetheringActive when transitioning to/from Idle.
-        if (viewModel.scanState.value is MainViewModel.ScanState.Idle) {
-            binding.scanButton.isEnabled = active
-        }
+        binding.tetheringStatus.setText(status)
+        binding.tetheringStatusIcon.visibility = if (iface != null) View.VISIBLE else View.GONE
+        updateConnectButton()
+    }
+
+    private fun updateConnectButton() {
+        binding.scanButton.isEnabled = viewModel.tetheringInterface.value != null &&
+            viewModel.scanState.value !is MainViewModel.ScanState.InProgress
+    }
+
+    private fun renderCamera(camera: MainViewModel.ScanState.Success?) {
+        binding.browserButton.isEnabled = camera != null
+        binding.targetIp.text = camera?.detectedIp ?: getString(R.string.no_target_ip)
+        if (camera == null) binding.videoStreamStatusIcon.visibility = View.GONE
+        updateVideoStreamUrl()
+        updateRtspCardState()
     }
 
     private fun renderScan(state: MainViewModel.ScanState) {
+        updateConnectButton()
         when (state) {
             is MainViewModel.ScanState.Idle -> {
                 binding.scanProgressBar.visibility = View.GONE
                 binding.scanResultText.text = getString(R.string.connect_idle)
                 binding.scanResultText.setTextColor(getColor(R.color.text_secondary))
-                binding.targetIp.text = getString(R.string.no_target_ip)
-                binding.videoStreamUrl.text = getString(R.string.stream_ip_not_detected)
-                binding.videoStreamStatusIcon.visibility = View.GONE
-                binding.browserButton.isEnabled = false
-                binding.launchStreamButton.isEnabled = false
-                binding.scanButton.isEnabled = viewModel.tetheringActive.value
-                updateRtspCardState()
             }
             is MainViewModel.ScanState.InProgress -> {
-                binding.scanButton.isEnabled = false
                 binding.scanProgressBar.visibility = View.VISIBLE
                 binding.scanProgressBar.progress = state.percent
                 binding.scanResultText.text = getString(R.string.connect_in_progress)
                 binding.scanResultText.setTextColor(getColor(R.color.text_secondary))
             }
             is MainViewModel.ScanState.Success -> {
-                binding.scanButton.isEnabled = true
                 binding.scanProgressBar.visibility = View.GONE
                 binding.scanResultText.text = getString(R.string.connect_success)
                 binding.scanResultText.setTextColor(getColor(R.color.success))
-                binding.browserButton.isEnabled = true
-                binding.targetIp.text = state.detectedIp
-                updateVideoStreamUrl()
-                updateRtspCardState()
                 Toast.makeText(this, getString(R.string.connect_success), Toast.LENGTH_SHORT).show()
             }
             is MainViewModel.ScanState.NoDevices -> {
-                binding.scanButton.isEnabled = true
                 binding.scanProgressBar.visibility = View.GONE
                 binding.scanResultText.text = getString(R.string.connect_no_devices)
                 binding.scanResultText.setTextColor(getColor(R.color.warning))
                 Toast.makeText(this, R.string.error_no_devices, Toast.LENGTH_LONG).show()
             }
             is MainViewModel.ScanState.Error -> {
-                binding.scanButton.isEnabled = true
                 binding.scanProgressBar.visibility = View.GONE
                 binding.scanResultText.text = getString(R.string.connect_failed)
                 binding.scanResultText.setTextColor(getColor(R.color.error))
@@ -266,6 +265,7 @@ class MainActivity : AppCompatActivity(), SettingsDrawerFragment.Callbacks {
             binding.rtspUptimeValue.text = getString(R.string.rtsp_uptime_default)
             binding.rtspBandwidthValue.text = getString(R.string.rtsp_bandwidth_default)
             binding.rtspNetworkValue.visibility = View.GONE
+            updateRtspCardState()
         }
         if (status.errorMessage != null) {
             Toast.makeText(this, getString(R.string.rtsp_error, status.errorMessage), Toast.LENGTH_LONG).show()
@@ -435,18 +435,15 @@ class MainActivity : AppCompatActivity(), SettingsDrawerFragment.Callbacks {
     /**
      * Updates the RTSP Server card state based on settings and connection status.
      * - Tile is at full brightness when enabled in settings
-     * - Button is only enabled when:
-     *   1. RTSP server is enabled in settings, AND
-     *   2. A camera connection has been established (viewModel.detectedIp is set)
+     * - Starting requires a camera connection. Stop stays available across tether changes.
      */
     private fun updateRtspCardState() {
         val isEnabledInSettings = preferencesManager.isRtspEnabled()
         val hasConnection = viewModel.detectedIp != null
         val isStreaming = viewModel.rtspServerStatus.value.isStreaming
 
-        // Button is only enabled when all conditions are met
         val canStartRtsp = isEnabledInSettings && hasConnection
-        binding.launchRtspButton.isEnabled = canStartRtsp
+        binding.launchRtspButton.isEnabled = isStreaming || canStartRtsp
         binding.qrRtspUrlButton.isEnabled = canStartRtsp && isStreaming
 
         // Update URL and values based on settings
@@ -480,13 +477,10 @@ class MainActivity : AppCompatActivity(), SettingsDrawerFragment.Callbacks {
      * Toggles the RTSP server on/off.
      */
     private fun toggleRtspServer() {
-        if (!preferencesManager.isRtspEnabled()) {
-            Toast.makeText(this, getString(R.string.rtsp_disabled), Toast.LENGTH_SHORT).show()
-            return
-        }
-
         if (viewModel.rtspServerStatus.value.isStreaming) {
             stopRtspServerService()
+        } else if (!preferencesManager.isRtspEnabled()) {
+            Toast.makeText(this, getString(R.string.rtsp_disabled), Toast.LENGTH_SHORT).show()
         } else {
             startRtspServerService()
         }
